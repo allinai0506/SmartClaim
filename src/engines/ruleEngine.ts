@@ -38,6 +38,7 @@ export interface RuleEvaluationContext {
   spendMode?: SpendMode;
   paymentInstrumentType?: PaymentInstrumentType;
   merchantCategory?: string;
+  isPersonalExpense?: boolean;
 }
 
 export interface PolicyConflictResolution {
@@ -314,6 +315,8 @@ function evaluateCondition(cond: PolicyCondition, ctx: RuleEvaluationContext): b
           .map((s) => s.trim())
           .includes(ctx.merchantCategory);
       return false;
+    case 'isPersonalExpense':
+      return String(Boolean(ctx.isPersonalExpense)) === cond.value;
     default:
       return false;
   }
@@ -504,6 +507,11 @@ export function evaluatePoliciesForContext(
       } else {
         reason = `已关联有效凭证，满足《${policy.name}》(${policy.version})`;
       }
+    } else if (policy.policyType === 'personal_expense_ban') {
+      violated = true;
+      thresholdText = '仅限因公产生且与岗位职责相关的费用';
+      actualText = '识别为非因公个人消费';
+      reason = `触发《${policy.name}》(${policy.version})：该笔支出属于非因公个人消费，按公司费用管理红线不允许报销`;
     } else if (policy.policyType === 'merchant_restriction') {
       violated = true;
       thresholdText = '禁止类商户受控拦截';
@@ -711,7 +719,7 @@ export function getApplicableTravelStandard(
     cityTier,
     hotelLimit,
     flightLimit: flightPol?.limitAmount ?? 1800,
-    localTransLimit: localPol?.limitAmount ?? 150,
+    localTransLimit: localPol?.limitAmount ?? 200,
     mealLimit: mealPol?.limitAmount ?? 150,
     hospitalityPerCapita: hospPol?.limitAmount ?? 300,
     matchedPolicyIds: [

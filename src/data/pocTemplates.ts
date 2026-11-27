@@ -876,6 +876,7 @@ export function buildStateFromPocConfig(config: PocConfig): PlatformState {
     purchaseContracts: pocContracts,
     accountsPayable: pocAp,
     saasSubscriptions: pocSaas,
+    ruleEscalations: [],
     auditLogs: [
       {
         id: `log-poc-${Date.now()}`,

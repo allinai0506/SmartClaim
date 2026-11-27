@@ -22,6 +22,7 @@ import {
   Menu,
   PieChart,
   Play,
+  PlusCircle,
   Receipt,
   RotateCcw,
   Scale,
@@ -115,24 +116,60 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     (s) => s.status === 'renewal_due' || s.status === 'renewing'
   ).length;
 
+  const employeeUnreadCount = state.notifications.filter(
+    (n) => (!n.targetRole || n.targetRole === 'employee') && !n.read
+  ).length;
+
   const menuGroups: MenuGroupDef[] = useMemo(
     () => [
-      {
-        section: 'employee',
-        title: 'A. 员工工作台',
-        roles: ['employee', 'manager', 'finance', 'admin'],
-        items: [
-          { id: 'emp-home', label: '工作首页', icon: Home },
-          { id: 'emp-events', label: '我的业务事件', icon: Briefcase },
-          { id: 'emp-requests', label: '费用申请', icon: FileText },
-          { id: 'emp-transactions', label: '我的消费', icon: CreditCard },
-          { id: 'emp-reimbursements', label: '我的报销', icon: Receipt },
-          { id: 'emp-advances', label: '垫付与备用金', icon: Wallet, badgeCount: openAdvancesCount },
-          { id: 'emp-todos', label: '我的待办', icon: ListChecks, badgeCount: empTodoCount },
-          { id: 'emp-invoices', label: '电子凭证中心', icon: FileCheck2 },
-          { id: 'emp-ai', label: 'AI 费用助手', icon: Sparkles },
-        ],
-      },
+      ...(state.currentRole === 'employee'
+        ? [
+            {
+              section: 'employee' as NavSection,
+              title: '我的报销',
+              roles: ['employee'] as UserRole[],
+              items: [
+                { id: 'emp-home' as PageId, label: '首页', icon: Home },
+                { id: 'emp-claim' as PageId, label: '我要报销', icon: PlusCircle },
+                { id: 'emp-expenses' as PageId, label: '我的费用', icon: Receipt },
+                {
+                  id: 'emp-messages' as PageId,
+                  label: '我的消息',
+                  icon: Bell,
+                  badgeCount: employeeUnreadCount,
+                },
+              ],
+            },
+            {
+              section: 'employee' as NavSection,
+              title: '帮助与参考（可选）',
+              roles: ['employee'] as UserRole[],
+              items: [
+                { id: 'emp-policy-help' as PageId, label: '公司制度查询', icon: BookOpen },
+              ],
+            },
+          ]
+        : [
+            {
+              section: 'employee' as NavSection,
+              title: 'A. 员工工作台',
+              roles: ['manager', 'finance', 'admin'] as UserRole[],
+              items: [
+                { id: 'emp-home' as PageId, label: '员工极简首页', icon: Home },
+                { id: 'emp-claim' as PageId, label: '我要报销（极简引导）', icon: PlusCircle },
+                { id: 'emp-expenses' as PageId, label: '我的费用', icon: Receipt },
+                { id: 'emp-messages' as PageId, label: '我的消息', icon: Bell, badgeCount: employeeUnreadCount },
+                { id: 'emp-events' as PageId, label: '业务事件（专业视图）', icon: Briefcase },
+                { id: 'emp-requests' as PageId, label: '费用申请', icon: FileText },
+                { id: 'emp-transactions' as PageId, label: '我的消费', icon: CreditCard },
+                { id: 'emp-reimbursements' as PageId, label: '报销明细台账', icon: Receipt },
+                { id: 'emp-advances' as PageId, label: '垫付与备用金', icon: Wallet, badgeCount: openAdvancesCount },
+                { id: 'emp-todos' as PageId, label: '我的待办', icon: ListChecks, badgeCount: empTodoCount },
+                { id: 'emp-invoices' as PageId, label: '电子凭证中心', icon: FileCheck2 },
+                { id: 'emp-ai' as PageId, label: 'AI 费用助手', icon: Sparkles },
+              ],
+            },
+          ]),
       {
         section: 'finance',
         title: 'B. 财务管理中心',
@@ -185,6 +222,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       },
     ],
     [
+      state.currentRole,
+      employeeUnreadCount,
       openAdvancesCount,
       empTodoCount,
       pendingFinanceCount,
@@ -376,7 +415,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {visibleGroups.map((group) => (
-          <div key={group.section}>
+          <div key={`${group.section}-${group.title}`}>
             <div className="px-2.5 mb-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
               {group.title}
             </div>

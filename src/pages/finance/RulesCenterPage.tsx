@@ -64,6 +64,7 @@ const POLICY_TYPE_LABELS: Record<PolicyCategoryType, string> = {
   supplier_payment_rule: '供应商付款审核规则',
   contract_payment_rule: '采购合同付款条件',
   saas_renewal_rule: 'SaaS 订阅续费规则',
+  personal_expense_ban: '非因公个人消费红线',
 };
 
 const FIELD_LABELS: Record<ConditionField, string> = {
@@ -79,6 +80,7 @@ const FIELD_LABELS: Record<ConditionField, string> = {
   spendMode: '支出模式',
   paymentInstrumentType: '支付工具类型',
   merchantCategory: '商户类目(MCC)',
+  isPersonalExpense: '是否非因公个人消费',
 };
 
 const OP_LABELS: Record<ConditionOperator, string> = {
@@ -102,6 +104,7 @@ const FIELD_ALLOWED_OPS: Record<ConditionField, ConditionOperator[]> = {
   spendMode: ['equals', 'in'],
   paymentInstrumentType: ['equals', 'in'],
   merchantCategory: ['equals', 'in'],
+  isPersonalExpense: ['equals'],
 };
 
 const ACTION_LABELS: Record<ExpensePolicy['action'], string> = {
@@ -273,6 +276,7 @@ export const RulesCenterPage: React.FC = () => {
     importPolicyDrafts,
     focusedPolicyId,
     clearFocusedPolicyId,
+    resolveRuleEscalation,
   } = usePlatform();
 
   const [filterType, setFilterType] = useState<string>('all');
@@ -832,6 +836,65 @@ export const RulesCenterPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Path E：来自员工端的制度未覆盖/规则冲突待裁定队列 */}
+      {(state.ruleEscalations || []).some((t) => t.status === 'pending_rule_owner') && (
+        <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-semibold text-indigo-950">
+              待财务规则负责人裁定（员工端转交的制度未覆盖/冲突事项）
+            </div>
+            <span className="text-xs font-medium text-indigo-700 tabular-nums">
+              {(state.ruleEscalations || []).filter((t) => t.status === 'pending_rule_owner').length} 项待答复
+            </span>
+          </div>
+          <div className="space-y-2">
+            {(state.ruleEscalations || [])
+              .filter((t) => t.status === 'pending_rule_owner')
+              .map((t) => (
+                <div
+                  key={t.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-indigo-200/80 bg-white px-3.5 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-900">
+                      {t.code} · {t.employeeName} · {t.title}（¥{t.amount.toLocaleString()}）
+                    </div>
+                    <div className="mt-0.5 text-slate-500">{t.userDescription}</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        resolveRuleEscalation(
+                          t.id,
+                          'resolved_allow',
+                          '经财务规则委员会评估，允许按驻场特殊关怀补贴特批报销，请在“我要报销”附凭证重新提交并备注本确认单号。'
+                        )
+                      }
+                      className="rounded-md bg-emerald-600 px-2.5 py-1.5 font-medium text-white hover:bg-emerald-700"
+                    >
+                      裁定特批可报
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        resolveRuleEscalation(
+                          t.id,
+                          'resolved_reject',
+                          '经财务规则负责人确认，该类个人衍生支出暂不纳入公司差旅报销范围，建议走员工福利/驻场津贴通道。'
+                        )
+                      }
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      答复暂不纳入
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* 规则分类过滤 */}
       <div className="flex flex-wrap items-center gap-1.5">

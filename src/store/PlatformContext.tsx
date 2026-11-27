@@ -55,6 +55,11 @@ import {
 } from '../engines/ruleEngine';
 import { computeRequestApprovalPath } from '../engines/workflowEngine';
 import {
+  GuidedExpenseDraft,
+  GuidedRuleExplanation,
+  evaluateGuidedEmployeeClaim,
+} from '../engines/employeeClaimEngine';
+import {
   AccountingEntry,
   AccountsPayable,
   Approval,
@@ -78,6 +83,7 @@ import {
   ProjectAllocation,
   PurchaseContract,
   Reimbursement,
+  RuleEscalationTicket,
   SaasSubscription,
   Supplier,
   SupplierCreditMemo,
@@ -173,6 +179,7 @@ export function createInitialState(): PlatformState {
     purchaseContracts: INITIAL_PURCHASE_CONTRACTS,
     accountsPayable: INITIAL_ACCOUNTS_PAYABLE,
     saasSubscriptions: INITIAL_SAAS_SUBSCRIPTIONS,
+    ruleEscalations: [],
     auditLogs: INITIAL_AUDIT_LOGS,
     notifications: INITIAL_NOTIFICATIONS,
   });
@@ -524,6 +531,39 @@ interface PlatformContextValue {
   ) => AccountingEntry | null;
   toggleSaasAutoRenew: (subId: string) => void;
   postSaasAmortizationVoucher: (subId: string) => AccountingEntry | null;
+
+  // V1.3 员工端极简报销体验能力（复用 V1.2 真实对象与规则引擎）
+  pendingQuickClaim: {
+    text?: string;
+    transactionId?: string;
+    presetId?: 'A' | 'B' | 'C' | 'D' | 'E';
+    fileName?: string;
+  } | null;
+  startGuidedClaim: (payload?: {
+    text?: string;
+    transactionId?: string;
+    presetId?: 'A' | 'B' | 'C' | 'D' | 'E';
+    fileName?: string;
+  }) => void;
+  clearPendingQuickClaim: () => void;
+  submitGuidedEmployeeClaim: (draft: GuidedExpenseDraft) => {
+    ok: boolean;
+    reimbursement?: Reimbursement;
+    event?: BusinessEvent;
+    nextHandlerName?: string;
+    nextStepLabel?: string;
+    error?: string;
+    explanation?: GuidedRuleExplanation;
+  };
+  escalateUncoveredExpenseToRuleOwner: (
+    draft: GuidedExpenseDraft,
+    explanation: GuidedRuleExplanation
+  ) => RuleEscalationTicket;
+  resolveRuleEscalation: (
+    ticketId: string,
+    decision: 'resolved_allow' | 'resolved_reject',
+    reply: string
+  ) => void;
 }
 
 const STORAGE_STATE_KEY = 'eemp_v12_platform_state_v1';
@@ -557,7 +597,24 @@ function loadPersistedState(): PlatformState {
       Array.isArray(parsed.accountsPayable) &&
       Array.isArray(parsed.saasSubscriptions)
     ) {
-      return parsed;
+      const personalBan = INITIAL_POLICIES.find((p) => p.id === 'pol-13');
+      const localTransPolicy = INITIAL_POLICIES.find((p) => p.id === 'pol-04');
+      let hydratedPolicies = parsed.policies;
+      if (personalBan && !hydratedPolicies.some((p) => p.id === 'pol-13' || p.code === 'RULE-PERSONAL-BAN')) {
+        hydratedPolicies = [...hydratedPolicies, deepCloneState(personalBan)];
+      }
+      if (localTransPolicy) {
+        hydratedPolicies = hydratedPolicies.map((p) =>
+          p.id === 'pol-04' && p.version === 'v1.1' && p.limitAmount === 150
+            ? deepCloneState(localTransPolicy)
+            : p
+        );
+      }
+      return {
+        ...parsed,
+        policies: hydratedPolicies,
+        ruleEscalations: Array.isArray(parsed.ruleEscalations) ? parsed.ruleEscalations : [],
+      };
     }
   } catch {
     // 损坏或版本不兼容时自动回退干净初始态
@@ -587,6 +644,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [traceBusinessEventId, setTraceBusinessEventId] = useState<string | null>(null);
   const [focusedPolicyId, setFocusedPolicyId] = useState<string | null>(null);
+  const [pendingQuickClaim, setPendingQuickClaim] = useState<
+    PlatformContextValue['pendingQuickClaim']
+  >(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.localStorage) return;
@@ -10110,6 +10170,447 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return entry;
   };
 
+  // ================= V1.3 员工端极简报销体验动作（完整衔接 V1.2 真实对象与规则引擎） =================
+  const startGuidedClaim: PlatformContextValue['startGuidedClaim'] = (payload) => {
+    setPendingQuickClaim(payload || null);
+    setState((prev) => ({
+      ...prev,
+      activePage: 'emp-claim',
+    }));
+  };
+
+  const clearPendingQuickClaim = () => setPendingQuickClaim(null);
+
+  const submitGuidedEmployeeClaim: PlatformContextValue['submitGuidedEmployeeClaim'] = (draft) => {
+    const emp =
+      state.employees.find((e) => e.id === state.currentUserId) ||
+      state.employees.find((e) => e.role === 'employee') ||
+      state.employees[0];
+
+    // 1. 服务端同口径确定性规则再校验（杜绝前端绕过或企业卡误报销）
+    const explanation = evaluateGuidedEmployeeClaim(draft, state, emp);
+    if (explanation.outcome === 'CORP_CARD_NOT_REIMBURSEMENT') {
+      pushToast('企业卡消费无需个人报销', explanation.headline, 'warning');
+      return { ok: false, error: explanation.headline, explanation };
+    }
+    if (explanation.outcome === 'D_NOT_ALLOWED') {
+      pushToast('该费用不符合公司报销制度', explanation.headline, 'danger');
+      return { ok: false, error: explanation.headline, explanation };
+    }
+    if (explanation.outcome === 'B_MISSING_MATERIAL') {
+      pushToast('尚缺少必要报销材料', explanation.headline, 'warning');
+      return { ok: false, error: explanation.headline, explanation };
+    }
+    if (explanation.outcome === 'E_UNCOVERED_OR_CONFLICT') {
+      pushToast('该费用制度暂未覆盖', '请先转交财务规则负责人确认后再处理', 'info');
+      return { ok: false, error: explanation.headline, explanation };
+    }
+    if (explanation.outcome === 'C_OVER_STANDARD' && !draft.exceptionReason.trim()) {
+      pushToast('请填写超标原因说明', '超出公司标准的费用需补充客观业务原因，以便主管审批', 'warning');
+      return { ok: false, error: '请补充超标原因说明', explanation };
+    }
+
+    // 2. 全局跨支出模式发票查重（P0-C 守恒不变量）
+    for (const v of draft.vouchers) {
+      const dup = findGlobalDuplicateInvoice(state.invoices, v.invoiceNumber);
+      if (dup) {
+        pushToast(
+          '发票号码重复拦截',
+          `发票 ${v.invoiceNumber} 已在历史记录中使用，禁止重复提交报销`,
+          'danger'
+        );
+        return {
+          ok: false,
+          error: `发票 ${v.invoiceNumber} 已在系统中存在，禁止重复报销`,
+          explanation,
+        };
+      }
+    }
+
+    const ts = nowStamp();
+    const nowNum = Date.now();
+    const seq = String(state.reimbursements.length + 1).padStart(3, '0');
+    const budget =
+      state.budgets.find((b) => b.dimension === 'department' && b.departmentId === emp.departmentId) ||
+      state.budgets.find((b) => b.dimension === 'legal_entity' && b.legalEntityId === emp.legalEntityId) ||
+      state.budgets[0];
+
+    // 3. 关联既有 BusinessEvent 或无缝自动建立业务事件（对员工透明）
+    const existingEvent = draft.matchedEventId
+      ? state.businessEvents.find((e) => e.id === draft.matchedEventId)
+      : undefined;
+    const newEvent: BusinessEvent | null = existingEvent
+      ? null
+      : {
+          id: `evt-g-${nowNum}`,
+          code: `EVT-202611-${String(state.businessEvents.length + 1).padStart(3, '0')}`,
+          title: draft.plainPurpose.slice(0, 32) || draft.plainTitle,
+          type:
+            draft.categoryId === 'cat-hospitality'
+              ? 'client_hospitality'
+              : draft.categoryId === 'cat-office'
+              ? 'procurement'
+              : draft.categoryId === 'cat-conference'
+              ? 'conference_training'
+              : draft.city && draft.city !== '上海'
+              ? 'business_travel'
+              : 'daily_operation',
+          purpose: draft.plainPurpose || draft.rawInput,
+          ownerId: emp.id,
+          departmentId: emp.departmentId,
+          legalEntityId: emp.legalEntityId,
+          destinationCity: draft.city || '上海',
+          startDate: draft.incurredDate,
+          endDate: draft.incurredDate,
+          days: Math.max(1, draft.quantity),
+          status: 'reimbursing',
+          createdAt: ts,
+          hasGeneratedExpenses: true,
+        };
+
+    const targetEvent = existingEvent || newEvent!;
+    const itemId = `item-g-${nowNum}`;
+    const reimbId = `rbm-g-${nowNum}`;
+    const reimbCode = `RBM-202611-${seq}`;
+
+    // 4. 生成真实 Invoice 记录
+    const createdInvoices: Invoice[] = draft.vouchers.map((v, idx) => ({
+      id: `inv-g-${nowNum}-${idx}`,
+      invoiceCode: v.invoiceCode || '011002600888',
+      invoiceNumber: v.invoiceNumber,
+      type: v.fileType,
+      typeLabel: v.fileTypeLabel,
+      sellerName: v.sellerName || draft.merchant,
+      sellerTaxId: '91110105MA0088991X',
+      buyerName: state.enterpriseName,
+      issueDate: v.issueDate || draft.incurredDate,
+      amount: Math.round((v.amount - v.taxAmount) * 100) / 100,
+      taxAmount: v.taxAmount,
+      totalAmount: v.amount,
+      ownerId: emp.id,
+      linkedExpenseItemId: itemId,
+      linkedTransactionId: draft.sourceTransactionId,
+      ocrConfidence: 0.99,
+      verificationStatus: 'verified',
+      verificationSource: 'simulated_local_engine',
+      attachmentFormat: 'PDF',
+      fileName: v.fileName,
+      uploadedAt: ts,
+    }));
+
+    const primaryInvoice = createdInvoices[0];
+
+    // 5. 生成真实 ExpenseItem 记录
+    const newItem: ExpenseItem = {
+      id: itemId,
+      code: `EXP-202611-${String(state.expenseItems.length + 1).padStart(3, '0')}`,
+      businessEventId: targetEvent.id,
+      transactionId: draft.sourceTransactionId,
+      reimbursementId: reimbId,
+      employeeId: emp.id,
+      departmentId: emp.departmentId,
+      projectId: targetEvent.projectId,
+      categoryId: draft.categoryId,
+      budgetId: budget.id,
+      spendMode: 'personal_reimbursement',
+      incurredDate: draft.incurredDate,
+      city: draft.city || '上海',
+      merchant: draft.merchant,
+      amount: draft.amount,
+      taxAmount: primaryInvoice?.taxAmount || 0,
+      quantity: Math.max(1, draft.quantity),
+      unitLabel: draft.unitLabel,
+      invoiceId: primaryInvoice?.id,
+      businessNote: draft.plainPurpose || draft.plainTitle,
+      guestNames: draft.guestList || undefined,
+      exceptionRequested: explanation.outcome === 'C_OVER_STANDARD',
+      exceptionReason: draft.exceptionReason.trim() || undefined,
+      status: 'in_reimbursement',
+    };
+
+    // 6. 冻结 PolicySnapshot 并确定路由状态
+    const frozenSnapshot = createPolicySnapshot(state.policies, draft.incurredDate, ts);
+    const needsException = explanation.outcome === 'C_OVER_STANDARD' || !explanation.budgetOk;
+    const nextStatus: Reimbursement['status'] = needsException
+      ? 'pending_exception'
+      : 'pending_finance';
+
+    const newReimb: Reimbursement = {
+      id: reimbId,
+      code: reimbCode,
+      title: draft.plainPurpose.slice(0, 28) || draft.plainTitle,
+      businessEventId: targetEvent.id,
+      applicantId: emp.id,
+      departmentId: emp.departmentId,
+      legalEntityId: emp.legalEntityId,
+      projectId: targetEvent.projectId,
+      budgetId: budget.id,
+      expenseItemIds: [itemId],
+      totalAmount: draft.amount,
+      approvedAmount: draft.amount,
+      advanceOffsetAmount: 0,
+      netPayableAmount: draft.amount,
+      riskLevel: needsException ? 'medium' : 'low',
+      isAutoPassedCandidate: !needsException && draft.amount <= 15000,
+      isOverBudget: !explanation.budgetOk,
+      isOverStandard: explanation.outcome === 'C_OVER_STANDARD',
+      hasDuplicateInvoice: false,
+      hasMissingMaterial: false,
+      exceptionRequested: needsException,
+      exceptionReason: draft.exceptionReason.trim() || undefined,
+      status: nextStatus,
+      submittedAt: ts,
+      policySnapshot: frozenSnapshot,
+      expectedPayDate: '预计 2 个工作日内',
+      auditLogs: [
+        {
+          id: `al-g-${nowNum}`,
+          operatorId: emp.id,
+          operatorName: emp.name,
+          operatorRole: emp.title,
+          action: needsException ? '提交超标准例外报销' : '极简引导提交报销',
+          reason: needsException
+            ? `超标原因：${draft.exceptionReason.trim()}（锁定制度快照 ${frozenSnapshot.snapshotId}）`
+            : `规则预检全部通过，${explanation.matchedCitations[0] ? `符合《${explanation.matchedCitations[0].policyName}》(${explanation.matchedCitations[0].version})` : '凭证齐全'}`,
+          timestamp: ts,
+        },
+      ],
+    };
+
+    const newApprovals: Approval[] = [];
+    if (needsException) {
+      newApprovals.push({
+        id: `apr-g-exc-${nowNum}`,
+        targetType: 'exception_approval',
+        targetId: reimbId,
+        targetCode: reimbCode,
+        targetTitle: `【超标例外审批】${newReimb.title}`,
+        applicantId: emp.id,
+        approverId: emp.managerId || 'emp-02',
+        stepName: '主管超标例外审批',
+        stepOrder: 1,
+        status: 'pending',
+        dueAt: '2026-11-27 18:00',
+        createdAt: ts,
+      });
+    }
+
+    const nextHandlerName = needsException
+      ? explanation.estimatedApproverName
+      : explanation.ruleOwnerName;
+    const nextStepLabel = needsException
+      ? `正在等待 ${nextHandlerName}（${explanation.estimatedApproverRole}）审批您的超标说明`
+      : `已进入财务快捷审核，由 ${nextHandlerName} 核验后安排打款`;
+
+    setState((prev) => ({
+      ...prev,
+      businessEvents: newEvent
+        ? [newEvent, ...prev.businessEvents]
+        : prev.businessEvents.map((e) =>
+            e.id === targetEvent.id ? { ...e, status: 'reimbursing', hasGeneratedExpenses: true } : e
+          ),
+      invoices: [...createdInvoices, ...prev.invoices],
+      expenseItems: [newItem, ...prev.expenseItems],
+      transactions: draft.sourceTransactionId
+        ? prev.transactions.map((t) =>
+            t.id === draft.sourceTransactionId
+              ? {
+                  ...t,
+                  businessEventId: targetEvent.id,
+                  expenseItemId: itemId,
+                  invoiceId: primaryInvoice?.id || t.invoiceId,
+                  matchStatus: 'matched',
+                }
+              : t
+          )
+        : prev.transactions,
+      reimbursements: [newReimb, ...prev.reimbursements],
+      approvals: [...newApprovals, ...prev.approvals],
+      notifications: [
+        {
+          id: `ntf-g-emp-${nowNum}`,
+          title: `报销已提交：${newReimb.title}`,
+          description: `金额 ¥${draft.amount.toLocaleString()}，${nextStepLabel}。`,
+          targetPage: 'emp-home',
+          targetRole: 'employee',
+          createdAt: '刚刚',
+          read: false,
+          severity: 'info',
+        },
+        {
+          id: `ntf-g-next-${nowNum}`,
+          title: needsException ? `新超标例外审批：${reimbCode}` : `新员工报销待审核：${reimbCode}`,
+          description: needsException
+            ? `${emp.name} 提交 ¥${draft.amount.toLocaleString()} 超标准报销（说明：${draft.exceptionReason.trim()}），请审批`
+            : `${emp.name} 通过引导报销提交 ¥${draft.amount.toLocaleString()}（低风险直通候选）`,
+          targetPage: needsException ? 'mgr-approvals' : 'fin-audit',
+          targetRole: needsException ? 'manager' : 'finance',
+          createdAt: '刚刚',
+          read: false,
+          severity: needsException ? 'urgent' : 'info',
+        },
+        ...prev.notifications,
+      ],
+      auditLogs: appendAudit(
+        prev,
+        '员工引导报销',
+        needsException ? '提交超标准例外报销' : '极简引导提交正常报销',
+        reimbCode,
+        `${emp.name} 提交「${newReimb.title}」¥${draft.amount.toLocaleString()}，关联事件 ${targetEvent.code}，已冻结制度快照 ${frozenSnapshot.snapshotId}`
+      ),
+    }));
+
+    setPendingQuickClaim(null);
+    pushToast('报销已提交', nextStepLabel, 'success');
+
+    return {
+      ok: true,
+      reimbursement: newReimb,
+      event: targetEvent,
+      nextHandlerName,
+      nextStepLabel,
+      explanation,
+    };
+  };
+
+  // Path E：制度未覆盖/冲突 -> 转交财务规则负责人确认（不猜测、不编造规则）
+  const escalateUncoveredExpenseToRuleOwner: PlatformContextValue['escalateUncoveredExpenseToRuleOwner'] =
+    (draft, explanation) => {
+      const emp =
+        state.employees.find((e) => e.id === state.currentUserId) ||
+        state.employees.find((e) => e.role === 'employee') ||
+        state.employees[0];
+      const ts = nowStamp();
+      const nowNum = Date.now();
+      const ticketCode = `RULE-ESC-${String((state.ruleEscalations?.length || 0) + 1).padStart(3, '0')}`;
+      const ticket: RuleEscalationTicket = {
+        id: `esc-${nowNum}`,
+        code: ticketCode,
+        employeeId: emp.id,
+        employeeName: emp.name,
+        ruleOwnerId: explanation.ruleOwnerId,
+        ruleOwnerName: explanation.ruleOwnerName,
+        reasonType: draft.hasSimulatedRuleConflict ? 'rule_conflict' : 'uncovered_policy',
+        title: draft.uncoveredTopicLabel || draft.plainTitle || '特殊费用规则确认',
+        userDescription: draft.rawInput,
+        amount: draft.amount,
+        incurredDate: draft.incurredDate,
+        city: draft.city,
+        merchant: draft.merchant,
+        conflictSummary: explanation.whyExplanation,
+        status: 'pending_rule_owner',
+        createdAt: ts,
+      };
+
+      const ruleApproval: Approval = {
+        id: `apr-rule-${nowNum}`,
+        targetType: 'rule_clarification',
+        targetId: ticket.id,
+        targetCode: ticket.code,
+        targetTitle: `【制度未覆盖/规则确认】${ticket.title}（¥${ticket.amount.toLocaleString()}）`,
+        applicantId: emp.id,
+        approverId: explanation.ruleOwnerId,
+        stepName: '财务规则负责人裁定',
+        stepOrder: 1,
+        status: 'pending',
+        dueAt: '2026-11-27 18:00',
+        createdAt: ts,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        ruleEscalations: [ticket, ...(prev.ruleEscalations || [])],
+        approvals: [ruleApproval, ...prev.approvals],
+        notifications: [
+          {
+            id: `ntf-esc-emp-${nowNum}`,
+            title: `已转交财务规则负责人：${ticket.title}`,
+            description: `已发送给 ${explanation.ruleOwnerName} 确认（单号 ${ticketCode}），确认结果将第一时间通知您。`,
+            targetPage: 'emp-messages',
+            targetRole: 'employee',
+            createdAt: '刚刚',
+            read: false,
+            severity: 'info',
+          },
+          {
+            id: `ntf-esc-fin-${nowNum}`,
+            title: `员工咨询未覆盖制度费用：${ticketCode}`,
+            description: `${emp.name} 提交「${ticket.title}」（¥${ticket.amount.toLocaleString()}），现行制度未覆盖，请财务规则负责人明确口径。`,
+            targetPage: 'fin-rules',
+            targetRole: 'finance',
+            createdAt: '刚刚',
+            read: false,
+            severity: 'urgent',
+          },
+          ...prev.notifications,
+        ],
+        auditLogs: appendAudit(
+          prev,
+          '规则裁定升级',
+          '制度未覆盖费用转交财务规则负责人',
+          ticketCode,
+          `${emp.name} 发起「${ticket.title}」¥${ticket.amount.toLocaleString()} 规则确认，系统未自行猜测，已派单给 ${explanation.ruleOwnerName}`
+        ),
+      }));
+
+      setPendingQuickClaim(null);
+      pushToast(
+        `已转交 ${explanation.ruleOwnerName} 确认`,
+        `单号 ${ticketCode}，确认后会在“我的消息”与首页进度中第一时间提醒您`,
+        'info'
+      );
+      return ticket;
+    };
+
+  const resolveRuleEscalation: PlatformContextValue['resolveRuleEscalation'] = (
+    ticketId,
+    decision,
+    reply
+  ) => {
+    const ticket = (state.ruleEscalations || []).find((t) => t.id === ticketId);
+    if (!ticket) return;
+    const ts = nowStamp();
+    setState((prev) => ({
+      ...prev,
+      ruleEscalations: (prev.ruleEscalations || []).map((t) =>
+        t.id === ticketId
+          ? { ...t, status: decision, ownerReply: reply, resolvedAt: ts }
+          : t
+      ),
+      approvals: prev.approvals.map((a) =>
+        a.targetId === ticketId
+          ? {
+              ...a,
+              status: decision === 'resolved_allow' ? 'approved' : 'rejected',
+              decidedAt: ts,
+              comment: reply,
+            }
+          : a
+      ),
+      notifications: [
+        {
+          id: `ntf-esc-res-${Date.now()}`,
+          title: `财务规则确认有新答复：${ticket.title}`,
+          description: `${ticket.ruleOwnerName}已答复：${reply}`,
+          targetPage: 'emp-messages',
+          targetRole: 'employee',
+          createdAt: '刚刚',
+          read: false,
+          severity: 'info',
+        },
+        ...prev.notifications,
+      ],
+      auditLogs: appendAudit(
+        prev,
+        '规则裁定升级',
+        decision === 'resolved_allow' ? '财务规则负责人裁定允许报销' : '财务规则负责人裁定不可报销',
+        ticket.code,
+        reply
+      ),
+    }));
+    pushToast('规则确认已答复', `已通知员工 ${ticket.employeeName}`, 'success');
+  };
+
   return (
     <PlatformContext.Provider
       value={{
@@ -10208,6 +10709,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         recordSaasRefundAdjustment,
         toggleSaasAutoRenew,
         postSaasAmortizationVoucher,
+        pendingQuickClaim,
+        startGuidedClaim,
+        clearPendingQuickClaim,
+        submitGuidedEmployeeClaim,
+        escalateUncoveredExpenseToRuleOwner,
+        resolveRuleEscalation,
       }}
     >
       {children}

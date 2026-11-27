@@ -15,9 +15,15 @@ import { AIExpenseAssistantPage } from './pages/employee/AIExpenseAssistantPage'
 import { EmployeeAdvancesPage } from './pages/employee/EmployeeAdvancesPage';
 import {
   BusinessEventsPage,
-  EmployeeHomePage,
   EmployeeTodosPage,
 } from './pages/employee/EmployeeHomeAndEvents';
+import { EmployeeMinimalHome } from './pages/employee/EmployeeMinimalHome';
+import { GuidedClaimPage } from './pages/employee/GuidedClaimPage';
+import {
+  EmployeeMessagesPage,
+  EmployeeMyExpensesPage,
+  EmployeePolicyHelpPage,
+} from './pages/employee/EmployeeExpensesAndMessages';
 import {
   ExpenseRequestsPage,
   MyTransactionsPage,
@@ -53,9 +59,17 @@ const ActivePageRouter: React.FC = () => {
   const { state } = usePlatform();
 
   switch (state.activePage) {
-    // A. 员工工作台
+    // A. 员工工作台（V1.3 极简引导体验 + 完整保留既有底层视图）
     case 'emp-home':
-      return <EmployeeHomePage />;
+      return <EmployeeMinimalHome />;
+    case 'emp-claim':
+      return <GuidedClaimPage />;
+    case 'emp-expenses':
+      return <EmployeeMyExpensesPage />;
+    case 'emp-messages':
+      return <EmployeeMessagesPage />;
+    case 'emp-policy-help':
+      return <EmployeePolicyHelpPage />;
     case 'emp-events':
       return <BusinessEventsPage />;
     case 'emp-requests':
@@ -134,7 +148,7 @@ const ActivePageRouter: React.FC = () => {
       return <SystemAdminView page={state.activePage} />;
 
     default:
-      return <EmployeeHomePage />;
+      return <EmployeeMinimalHome />;
   }
 };
 

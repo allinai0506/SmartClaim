@@ -5,6 +5,10 @@ export type NavSection = 'employee' | 'finance' | 'manager' | 'admin';
 export type PageId =
   // A. 员工工作台
   | 'emp-home'
+  | 'emp-claim'
+  | 'emp-expenses'
+  | 'emp-messages'
+  | 'emp-policy-help'
   | 'emp-events'
   | 'emp-requests'
   | 'emp-transactions'
@@ -589,7 +593,8 @@ export type ApprovalTargetType =
   | 'supplier_payment'
   | 'saas_new'
   | 'saas_renewal'
-  | 'card_exception';
+  | 'card_exception'
+  | 'rule_clarification';
 
 export interface Approval {
   id: string;
@@ -627,7 +632,8 @@ export type PolicyCategoryType =
   | 'card_period_limit'
   | 'supplier_payment_rule'
   | 'contract_payment_rule'
-  | 'saas_renewal_rule';
+  | 'saas_renewal_rule'
+  | 'personal_expense_ban';
 
 export type ConditionField =
   | 'legalEntityId'
@@ -641,7 +647,8 @@ export type ConditionField =
   | 'overBudget'
   | 'spendMode'
   | 'paymentInstrumentType'
-  | 'merchantCategory';
+  | 'merchantCategory'
+  | 'isPersonalExpense';
 
 export type ConditionOperator = 'equals' | 'in' | 'gt' | 'gte' | 'lte';
 
@@ -1181,6 +1188,27 @@ export interface PocConfig {
   enabledCategoryIds: string[];
 }
 
+export interface RuleEscalationTicket {
+  id: string;
+  code: string;
+  employeeId: string;
+  employeeName: string;
+  ruleOwnerId: string;
+  ruleOwnerName: string;
+  reasonType: 'uncovered_policy' | 'rule_conflict';
+  title: string;
+  userDescription: string;
+  amount: number;
+  incurredDate: string;
+  city?: string;
+  merchant?: string;
+  conflictSummary: string;
+  status: 'pending_rule_owner' | 'resolved_allow' | 'resolved_reject';
+  ownerReply?: string;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
 export interface PlatformState {
   enterpriseName: string;
   activeDemoScenarioId: DemoScenarioId | null;
@@ -1214,6 +1242,8 @@ export interface PlatformState {
   purchaseContracts: PurchaseContract[];
   accountsPayable: AccountsPayable[];
   saasSubscriptions: SaasSubscription[];
+  // V1.3 员工端规则未覆盖/冲突转交财务规则负责人记录
+  ruleEscalations: RuleEscalationTicket[];
   auditLogs: AuditLog[];
   notifications: NotificationItem[];
 }
