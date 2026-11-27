@@ -181,6 +181,10 @@ export function createInitialState(): PlatformState {
 interface PlatformContextValue {
   state: PlatformState;
   sessionRevision: number;
+  isAuthenticated: boolean;
+  login: (account: string, password: string) => { ok: boolean; error?: string };
+  loginAsRole: (role: UserRole) => void;
+  logout: () => void;
   toasts: ToastMessage[];
   traceBusinessEventId: string | null;
   openTraceModal: (businessEventId: string) => void;
@@ -524,6 +528,16 @@ interface PlatformContextValue {
 
 const STORAGE_STATE_KEY = 'eemp_v12_platform_state_v1';
 const STORAGE_POC_KEY = 'eemp_v12_poc_config_v1';
+const STORAGE_AUTH_KEY = 'eemp_v12_auth_session_v1';
+
+function loadPersistedAuth(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  try {
+    return window.localStorage.getItem(STORAGE_AUTH_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function loadPersistedState(): PlatformState {
   if (typeof window === 'undefined' || !window.localStorage) return createInitialState();
@@ -565,6 +579,7 @@ const PlatformContext = createContext<PlatformContextValue | null>(null);
 
 export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PlatformState>(() => loadPersistedState());
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => loadPersistedAuth());
   const [sessionRevision, setSessionRevision] = useState<number>(1);
   const [activePocConfig, setActivePocConfig] = useState<PocConfig | null>(() =>
     loadPersistedPocConfig()
@@ -581,6 +596,19 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // 忽略浏览器存储配额异常
     }
   }, [state]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      if (isAuthenticated) {
+        window.localStorage.setItem(STORAGE_AUTH_KEY, '1');
+      } else {
+        window.localStorage.removeItem(STORAGE_AUTH_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.localStorage) return;
@@ -758,6 +786,104 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       matched ? `${matched.name} · ${matched.title}（${state.enterpriseName}）` : role,
       'info'
     );
+  };
+
+  const login: PlatformContextValue['login'] = (account, password) => {
+    const cleanAccount = account.trim().toLowerCase();
+    const cleanPassword = password.trim();
+    if (!cleanAccount) {
+      return { ok: false, error: '请输入企业邮箱、工号或员工姓名' };
+    }
+    if (!cleanPassword) {
+      return { ok: false, error: '请输入登录密码' };
+    }
+    const matched = state.employees.find(
+      (e) =>
+        e.email.toLowerCase() === cleanAccount ||
+        e.empNo.toLowerCase() === cleanAccount ||
+        e.name.toLowerCase() === cleanAccount
+    );
+    if (!matched) {
+      return {
+        ok: false,
+        error: '未找到匹配的员工账号，请检查邮箱/工号，或使用下方快捷体验角色登录',
+      };
+    }
+
+    setState((prev) => {
+      const nextState: PlatformState = {
+        ...prev,
+        currentRole: matched.role,
+        currentUserId: matched.id,
+        activePage: ROLE_DEFAULT_PAGE[matched.role],
+      };
+      return {
+        ...nextState,
+        auditLogs: appendAudit(
+          nextState,
+          '身份认证',
+          '用户登录系统',
+          matched.empNo,
+          `${matched.name}（${matched.email}）登录进入工作台`
+        ),
+      };
+    });
+    setIsAuthenticated(true);
+    pushToast('登录成功', `欢迎回来，${matched.name}（${matched.title}）`, 'success');
+    return { ok: true };
+  };
+
+  const loginAsRole: PlatformContextValue['loginAsRole'] = (role) => {
+    const matched =
+      state.employees.find((e) => e.id === ROLE_DEFAULT_USER[role]) ||
+      state.employees.find((e) => e.role === role) ||
+      state.employees[0];
+    setState((prev) => {
+      const matchedUser =
+        prev.employees.find((e) => e.id === ROLE_DEFAULT_USER[role]) ||
+        prev.employees.find((e) => e.role === role) ||
+        prev.employees[0];
+      const nextState: PlatformState = {
+        ...prev,
+        currentRole: role,
+        currentUserId: matchedUser?.id || ROLE_DEFAULT_USER[role],
+        activePage: ROLE_DEFAULT_PAGE[role],
+      };
+      return {
+        ...nextState,
+        auditLogs: appendAudit(
+          nextState,
+          '身份认证',
+          '快捷角色登录',
+          matchedUser?.empNo || role,
+          `${matchedUser?.name || role} 通过快捷入口登录工作台`
+        ),
+      };
+    });
+    setIsAuthenticated(true);
+    pushToast(
+      '登录成功',
+      matched ? `欢迎回来，${matched.name}（${matched.title}）` : `已进入 ${role} 工作台`,
+      'success'
+    );
+  };
+
+  const logout: PlatformContextValue['logout'] = () => {
+    const currentUser = state.employees.find((e) => e.id === state.currentUserId);
+    setTraceBusinessEventId(null);
+    setFocusedPolicyId(null);
+    setState((prev) => ({
+      ...prev,
+      auditLogs: appendAudit(
+        prev,
+        '身份认证',
+        '用户退出登录',
+        currentUser?.empNo || prev.currentUserId,
+        `${currentUser?.name || '当前用户'} 安全退出登录`
+      ),
+    }));
+    setIsAuthenticated(false);
+    pushToast('已退出登录', '业务数据已保留，您可随时重新登录', 'info');
   };
 
   const setActivePage = (page: PageId) => {
@@ -10002,6 +10128,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         clearFocusedPolicyId: () => setFocusedPolicyId(null),
         pushToast,
         dismissToast,
+        isAuthenticated,
+        login,
+        loginAsRole,
+        logout,
         switchRole,
         setActivePage,
         markNotificationRead,

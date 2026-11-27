@@ -7,6 +7,7 @@ import React from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { ObjectTraceDrawer, ToastContainer } from './components/ui/CommonUI';
 import { DemoCenterPage } from './pages/admin/DemoCenterPage';
+import { LoginPage } from './pages/auth/LoginPage';
 import { IntegrationCenterPage } from './pages/admin/IntegrationCenterPage';
 import { PocConfigWizardPage } from './pages/admin/PocConfigWizardPage';
 import { SystemAdminView } from './pages/admin/SystemAdminPages';
@@ -147,13 +148,25 @@ const SessionBoundRouter: React.FC = () => {
   );
 };
 
-export default function App() {
+const AuthenticatedApp: React.FC = () => {
+  const { isAuthenticated } = usePlatform();
+  if (!isAuthenticated) {
+    return <LoginPage />;
+  }
   return (
-    <PlatformProvider>
+    <>
       <AppShell>
         <SessionBoundRouter />
       </AppShell>
       <ObjectTraceDrawer />
+    </>
+  );
+};
+
+export default function App() {
+  return (
+    <PlatformProvider>
+      <AuthenticatedApp />
       <ToastContainer />
     </PlatformProvider>
   );

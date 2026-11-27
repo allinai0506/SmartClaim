@@ -18,6 +18,7 @@ import {
   Home,
   Layers,
   ListChecks,
+  LogOut,
   Menu,
   PieChart,
   Play,
@@ -77,6 +78,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     openTraceModal,
     resetDemoData,
     resetActiveScenario,
+    logout,
   } = usePlatform();
 
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -433,13 +435,26 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               {currentUser ? `${currentUser.title} · ${currentUser.jobLevel}` : currentRoleMeta.title}
             </div>
           </div>
-          <button
-            onClick={resetDemoData}
-            title="重置全部演示模拟数据"
-            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-md transition-colors shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={resetDemoData}
+              title="重置全部演示模拟数据"
+              aria-label="重置全部演示模拟数据"
+              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-md transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              title="退出登录"
+              aria-label="退出登录"
+              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
