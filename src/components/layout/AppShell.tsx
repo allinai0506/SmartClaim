@@ -1,0 +1,734 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Archive,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Briefcase,
+  Building2,
+  CheckSquare,
+  ChevronRight,
+  CreditCard,
+  FileCheck2,
+  FileSpreadsheet,
+  FileText,
+  FolderKanban,
+  GitBranch,
+  GitMerge,
+  Home,
+  Layers,
+  ListChecks,
+  Menu,
+  PieChart,
+  Play,
+  Receipt,
+  RotateCcw,
+  Scale,
+  Search,
+  Settings2,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  TrendingUp,
+  UserCheck,
+  Users,
+  Wallet,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { DEMO_SCENARIOS } from '../../data/demoScenarios';
+import { usePlatform } from '../../store/PlatformContext';
+import { NavSection, PageId, UserRole } from '../../types/domain';
+import { formatCNY } from '../ui/CommonUI';
+
+interface MenuItemDef {
+  id: PageId;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+  badgeCount?: number;
+}
+
+interface MenuGroupDef {
+  section: NavSection;
+  title: string;
+  roles: UserRole[];
+  items: MenuItemDef[];
+}
+
+export const ROLE_OPTIONS: {
+  role: UserRole;
+  label: string;
+  userName: string;
+  title: string;
+}[] = [
+  { role: 'employee', label: '员工视角', userName: '张明', title: '大客户销售经理 · M1' },
+  { role: 'manager', label: '管理者视角', userName: '陈志远', title: '华东销售总监 · M3' },
+  { role: 'finance', label: '财务视角', userName: '林静', title: '费用审核经理 · M2' },
+  { role: 'admin', label: '系统管理', userName: '周维', title: '财务数字化架构师' },
+];
+
+export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const {
+    state,
+    switchRole,
+    setActivePage,
+    markNotificationRead,
+    openTraceModal,
+    resetDemoData,
+    resetActiveScenario,
+  } = usePlatform();
+
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const pendingFinanceCount = state.reimbursements.filter(
+    (r) => r.status === 'pending_finance' || r.status === 'pending_exception'
+  ).length;
+  const pendingApprovalCount = state.approvals.filter((a) => a.status === 'pending').length;
+  const pendingAccountingCount = state.reimbursements.filter(
+    (r) => r.status === 'approved_for_accounting'
+  ).length;
+  const pendingPaymentCount = state.payments.filter(
+    (p) => p.status === 'pending' || p.status === 'processing'
+  ).length;
+  const empTodoCount =
+    state.expenseItems.filter(
+      (i) => i.employeeId === state.currentUserId && (i.needsSupplement || i.status === 'unmatched')
+    ).length +
+    state.reimbursements.filter(
+      (r) => r.applicantId === state.currentUserId && (r.status === 'draft' || r.status === 'need_info')
+    ).length;
+
+  const openAdvancesCount = state.employeeAdvances.filter((a) => a.remainingAmount > 0).length;
+  const pendingCardCount = state.transactions.filter(
+    (t) =>
+      (t.spendMode === 'corporate_card' || t.source === 'corporate_card') &&
+      t.cardSettlementStatus !== 'archived'
+  ).length;
+  const unpaidApCount = state.accountsPayable.filter((a) => a.unpaidAmount > 0).length;
+  const renewalSaasCount = state.saasSubscriptions.filter(
+    (s) => s.status === 'renewal_due' || s.status === 'renewing'
+  ).length;
+
+  const menuGroups: MenuGroupDef[] = useMemo(
+    () => [
+      {
+        section: 'employee',
+        title: 'A. 员工工作台',
+        roles: ['employee', 'manager', 'finance', 'admin'],
+        items: [
+          { id: 'emp-home', label: '工作首页', icon: Home },
+          { id: 'emp-events', label: '我的业务事件', icon: Briefcase },
+          { id: 'emp-requests', label: '费用申请', icon: FileText },
+          { id: 'emp-transactions', label: '我的消费', icon: CreditCard },
+          { id: 'emp-reimbursements', label: '我的报销', icon: Receipt },
+          { id: 'emp-advances', label: '垫付与备用金', icon: Wallet, badgeCount: openAdvancesCount },
+          { id: 'emp-todos', label: '我的待办', icon: ListChecks, badgeCount: empTodoCount },
+          { id: 'emp-invoices', label: '电子凭证中心', icon: FileCheck2 },
+          { id: 'emp-ai', label: 'AI 费用助手', icon: Sparkles },
+        ],
+      },
+      {
+        section: 'finance',
+        title: 'B. 财务管理中心',
+        roles: ['finance', 'admin'],
+        items: [
+          { id: 'fin-workbench', label: '财务工作台', icon: BarChart3 },
+          { id: 'fin-audit', label: '财务智能审核', icon: ShieldCheck, badgeCount: pendingFinanceCount },
+          { id: 'fin-card-spend', label: '企业消费与支付工具', icon: CreditCard, badgeCount: pendingCardCount },
+          { id: 'fin-suppliers-ap', label: '供应商与应付 (AP)', icon: Building2, badgeCount: unpaidApCount },
+          { id: 'fin-saas-subs', label: 'SaaS 订阅治理', icon: Layers, badgeCount: renewalSaasCount },
+          { id: 'fin-risk', label: '风险管理', icon: ShieldAlert },
+          { id: 'fin-rules', label: '费用规则中心', icon: Sliders },
+          { id: 'fin-budgets', label: '预算管理', icon: Wallet },
+          { id: 'fin-standards', label: '费用标准管理', icon: Scale },
+          { id: 'fin-categories', label: '费用类型管理', icon: Layers },
+          { id: 'fin-accounting', label: '财务核算', icon: BookOpen, badgeCount: pendingAccountingCount },
+          { id: 'fin-payments', label: '付款管理', icon: CreditCard, badgeCount: pendingPaymentCount },
+          { id: 'fin-invoices', label: '电子凭证中心', icon: FileSpreadsheet },
+          { id: 'fin-archives', label: '电子档案', icon: Archive },
+          { id: 'fin-analytics', label: '财务分析', icon: PieChart },
+        ],
+      },
+      {
+        section: 'manager',
+        title: 'C. 管理者工作台',
+        roles: ['manager', 'admin'],
+        items: [
+          { id: 'mgr-overview', label: '经营分析中心', icon: BarChart3 },
+          { id: 'mgr-dept-budget', label: '部门预算', icon: Wallet },
+          { id: 'mgr-projects', label: '项目费用', icon: FolderKanban },
+          { id: 'mgr-approvals', label: '审批管理', icon: CheckSquare, badgeCount: pendingApprovalCount },
+          { id: 'mgr-trends', label: '费用趋势', icon: TrendingUp },
+          { id: 'mgr-risk', label: '风险分析', icon: ShieldAlert },
+        ],
+      },
+      {
+        section: 'admin',
+        title: 'D. 演示、POC 与系统管理',
+        roles: ['admin'],
+        items: [
+          { id: 'sys-demo-center', label: '客户演示中心', icon: Play },
+          { id: 'sys-poc-config', label: '客户 POC 配置', icon: Wand2 },
+          { id: 'sys-integrations', label: '企业集成中心', icon: Settings2 },
+          { id: 'sys-orgs', label: '组织管理', icon: Building2 },
+          { id: 'sys-employees', label: '员工管理', icon: Users },
+          { id: 'sys-roles', label: '角色权限', icon: UserCheck },
+          { id: 'sys-workflows', label: '审批流程', icon: GitMerge },
+          { id: 'sys-audit-logs', label: '操作审计', icon: FileText },
+        ],
+      },
+    ],
+    [
+      openAdvancesCount,
+      empTodoCount,
+      pendingFinanceCount,
+      pendingCardCount,
+      unpaidApCount,
+      renewalSaasCount,
+      pendingAccountingCount,
+      pendingPaymentCount,
+      pendingApprovalCount,
+    ]
+  );
+
+  // 根据角色排列可见菜单组，使当前角色的核心工作台永远排在最上方
+  const visibleGroups = useMemo(() => {
+    const allowed = menuGroups.filter((g) => g.roles.includes(state.currentRole));
+    return [...allowed].sort((a, b) => {
+      if (a.section === state.currentRole) return -1;
+      if (b.section === state.currentRole) return 1;
+      return 0;
+    });
+  }, [menuGroups, state.currentRole]);
+
+  const activeBreadcrumb = useMemo(() => {
+    for (const g of menuGroups) {
+      const found = g.items.find((i) => i.id === state.activePage);
+      if (found) return { group: g.title, page: found.label };
+    }
+    return { group: '工作台', page: '概览' };
+  }, [menuGroups, state.activePage]);
+
+  const roleNotifications = state.notifications.filter(
+    (n) => !n.targetRole || n.targetRole === state.currentRole || state.currentRole === 'admin'
+  );
+  const unreadCount = roleNotifications.filter((n) => !n.read).length;
+
+  // 全局搜索结果
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const results: {
+      id: string;
+      type: string;
+      code: string;
+      title: string;
+      meta: string;
+      onClick: () => void;
+    }[] = [];
+
+    state.businessEvents
+      .filter((e) => e.title.toLowerCase().includes(q) || e.code.toLowerCase().includes(q) || (e.destinationCity || '').includes(q))
+      .slice(0, 4)
+      .forEach((e) =>
+        results.push({
+          id: e.id,
+          type: '业务事件',
+          code: e.code,
+          title: e.title,
+          meta: `${e.destinationCity || '本地'} · ${e.startDate}`,
+          onClick: () => {
+            openTraceModal(e.id);
+            setSearchOpen(false);
+          },
+        })
+      );
+
+    state.reimbursements
+      .filter((r) => r.title.toLowerCase().includes(q) || r.code.toLowerCase().includes(q))
+      .slice(0, 4)
+      .forEach((r) =>
+        results.push({
+          id: r.id,
+          type: '报销单',
+          code: r.code,
+          title: r.title,
+          meta: `${formatCNY(r.totalAmount)} · ${r.status}`,
+          onClick: () => {
+            setActivePage(state.currentRole === 'finance' ? 'fin-audit' : 'emp-reimbursements');
+            setSearchOpen(false);
+          },
+        })
+      );
+
+    state.policies
+      .filter((p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q))
+      .slice(0, 4)
+      .forEach((p) =>
+        results.push({
+          id: p.id,
+          type: '费用规则',
+          code: p.code,
+          title: p.name,
+          meta: `${p.version} · ${p.status === 'active' ? '生效中' : '已停用'}`,
+          onClick: () => {
+            if (state.currentRole !== 'finance' && state.currentRole !== 'admin') {
+              switchRole('finance', true);
+            }
+            setActivePage('fin-rules');
+            setSearchOpen(false);
+          },
+        })
+      );
+
+    state.invoices
+      .filter((i) => i.invoiceNumber.includes(q) || i.sellerName.toLowerCase().includes(q))
+      .slice(0, 3)
+      .forEach((i) =>
+        results.push({
+          id: i.id,
+          type: '电子发票',
+          code: i.invoiceNumber,
+          title: i.sellerName,
+          meta: `${formatCNY(i.totalAmount)} · ${i.issueDate}`,
+          onClick: () => {
+            setActivePage(state.currentRole === 'finance' ? 'fin-invoices' : 'emp-invoices');
+            setSearchOpen(false);
+          },
+        })
+      );
+
+    state.accountsPayable
+      .filter((a) => a.code.toLowerCase().includes(q) || a.title.toLowerCase().includes(q))
+      .slice(0, 3)
+      .forEach((a) =>
+        results.push({
+          id: a.id,
+          type: '供应商应付',
+          code: a.code,
+          title: a.title,
+          meta: `未付 ${formatCNY(a.unpaidAmount)} / 总额 ${formatCNY(a.totalAmount)}`,
+          onClick: () => {
+            if (state.currentRole !== 'finance' && state.currentRole !== 'admin') {
+              switchRole('finance', true);
+            }
+            setActivePage('fin-suppliers-ap');
+            setSearchOpen(false);
+          },
+        })
+      );
+
+    state.saasSubscriptions
+      .filter((s) => s.softwareName.toLowerCase().includes(q) || s.code.toLowerCase().includes(q))
+      .slice(0, 3)
+      .forEach((s) =>
+        results.push({
+          id: s.id,
+          type: 'SaaS订阅',
+          code: s.code,
+          title: s.softwareName,
+          meta: `${formatCNY(s.amount)}/周期 · ${s.status}`,
+          onClick: () => {
+            if (state.currentRole !== 'finance' && state.currentRole !== 'admin') {
+              switchRole('finance', true);
+            }
+            setActivePage('fin-saas-subs');
+            setSearchOpen(false);
+          },
+        })
+      );
+
+    return results;
+  }, [searchQuery, state, openTraceModal, setActivePage, switchRole]);
+
+  const currentRoleMeta = ROLE_OPTIONS.find((r) => r.role === state.currentRole) || ROLE_OPTIONS[0];
+  const currentUser = state.employees.find((e) => e.id === state.currentUserId);
+  const activeScenario = state.activeDemoScenarioId
+    ? DEMO_SCENARIOS.find((s) => s.id === state.activeDemoScenarioId) || null
+    : null;
+
+  const SidebarContent = (
+    <div className="flex flex-col h-full bg-white border-r border-slate-200">
+      <div className="h-14 px-5 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <button
+          onClick={() => setActivePage(visibleGroups[0]?.items[0]?.id || 'emp-home')}
+          className="text-left min-w-0"
+        >
+          <div className="text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
+            云枢智费 · EEMP V1.2
+          </div>
+          <div className="text-[11px] text-slate-500 truncate">{state.enterpriseName}</div>
+        </button>
+        <button
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden p-1 text-slate-400 hover:text-slate-700"
+          aria-label="关闭侧边栏"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {visibleGroups.map((group) => (
+          <div key={group.section}>
+            <div className="px-2.5 mb-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
+              {group.title}
+            </div>
+            <ul className="space-y-0.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = state.activePage === item.id;
+                return (
+                  <li key={item.id}>
+                    <button
+                      onClick={() => {
+                        setActivePage(item.id);
+                        setMobileOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                        isActive
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            isActive ? 'text-white' : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badgeCount !== undefined && item.badgeCount > 0 && (
+                        <span
+                          className={`font-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded ${
+                            isActive
+                              ? 'bg-white/20 text-white'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {item.badgeCount}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <div className="p-3 border-t border-slate-200 bg-slate-50/70 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-900 truncate">
+              {currentUser?.name || currentRoleMeta.userName}
+            </div>
+            <div className="text-[11px] text-slate-500 truncate">
+              {currentUser ? `${currentUser.title} · ${currentUser.jobLevel}` : currentRoleMeta.title}
+            </div>
+          </div>
+          <button
+            onClick={resetDemoData}
+            title="重置全部演示模拟数据"
+            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-md transition-colors shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="w-64 h-full">{SidebarContent}</div>
+          <div className="flex-1 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
+        </div>
+      )}
+
+      {/* Main Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+              aria-label="打开菜单"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
+              <span className="hidden sm:inline truncate">{activeBreadcrumb.group}</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-300 hidden sm:inline shrink-0" />
+              <span className="font-semibold text-slate-900 truncate">{activeBreadcrumb.page}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Global Search Trigger */}
+            <button
+              onClick={() => setSearchOpen(true)}
+              className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Search className="w-3.5 h-3.5 text-slate-400" />
+              <span className="hidden md:inline">搜索事件、单号、发票、规则...</span>
+            </button>
+
+            {/* Role Switcher Segmented Bar */}
+            <div className="hidden sm:flex items-center p-0.5 bg-slate-100 rounded-md border border-slate-200/80">
+              {ROLE_OPTIONS.map((opt) => {
+                const active = state.currentRole === opt.role;
+                return (
+                  <button
+                    key={opt.role}
+                    onClick={() => switchRole(opt.role)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Mobile compact role select */}
+            <select
+              value={state.currentRole}
+              onChange={(e) => switchRole(e.target.value as UserRole)}
+              aria-label="切换角色视角"
+              className="sm:hidden text-xs border border-slate-200 rounded-md px-2 py-1.5 bg-white text-slate-800"
+            >
+              {ROLE_OPTIONS.map((opt) => (
+                <option key={opt.role} value={opt.role}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            {/* Notifications */}
+            <div className="relative">
+              <button
+                onClick={() => setNotifOpen((v) => !v)}
+                className="relative p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
+                aria-label="系统通知"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 flex items-center justify-center text-[10px] font-mono font-semibold bg-rose-600 text-white rounded-full">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-lg shadow-xl z-50 overflow-hidden">
+                    <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-900">
+                        业务提醒与待办通知 ({unreadCount} 未读)
+                      </span>
+                      <button
+                        onClick={() => setNotifOpen(false)}
+                        className="text-xs text-slate-400 hover:text-slate-700"
+                      >
+                        关闭
+                      </button>
+                    </div>
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                      {roleNotifications.map((n) => (
+                        <button
+                          key={n.id}
+                          onClick={() => {
+                            markNotificationRead(n.id);
+                            if (n.targetRole && n.targetRole !== state.currentRole) {
+                              switchRole(n.targetRole, true);
+                            }
+                            setActivePage(n.targetPage);
+                            setNotifOpen(false);
+                          }}
+                          className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors ${
+                            !n.read ? 'bg-blue-50/30' : ''
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-xs font-semibold ${
+                                n.severity === 'urgent'
+                                  ? 'text-rose-700'
+                                  : n.severity === 'warning'
+                                  ? 'text-amber-700'
+                                  : 'text-slate-900'
+                              }`}
+                            >
+                              {n.title}
+                            </span>
+                            <span className="text-[11px] text-slate-400 shrink-0">{n.createdAt}</span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1 leading-relaxed">{n.description}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* 客户演示场景 / POC 激活时的单行紧凑上下文提示条 */}
+        {(activeScenario || state.activePocProfileId) && (
+          <div className="bg-slate-900 text-white px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {activeScenario ? (
+                <>
+                  <span className="font-mono font-semibold text-blue-300 shrink-0">
+                    {activeScenario.code}
+                  </span>
+                  <span className="font-medium truncate">{activeScenario.title}</span>
+                  <span className="text-slate-400 hidden md:inline">·</span>
+                  <span className="text-slate-300 truncate hidden md:inline">
+                    {activeScenario.focusSummary(state)}
+                  </span>
+                  <span className="font-mono text-emerald-300 shrink-0">
+                    ({activeScenario.steps.filter((st) => st.isDone(state)).length}/{activeScenario.steps.length})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold text-emerald-300 shrink-0">POC 定制环境</span>
+                  <span className="truncate">{state.enterpriseName}（所有组织、规则、预算实时生效）</span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {activeScenario && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openTraceModal(activeScenario.focusEventId)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white whitespace-nowrap"
+                  >
+                    <GitBranch className="w-3 h-3" />
+                    <span>全链路追溯</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetActiveScenario}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-amber-200 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>重置场景</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  switchRole('admin', true);
+                  setActivePage(activeScenario ? 'sys-demo-center' : 'sys-poc-config');
+                }}
+                className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium whitespace-nowrap"
+              >
+                {activeScenario ? '返回演示中心' : '返回 POC 配置'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Page Viewport */}
+        <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
+      </div>
+
+      {/* Global Search Modal */}
+      {searchOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-start justify-center pt-20 px-4"
+          onClick={() => setSearchOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-white rounded-lg border border-slate-200 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200">
+              <Search className="w-4 h-4 text-slate-400" />
+              <input
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="输入单号、城市（如北京）、发票号（如40192837）或规则名称..."
+                className="flex-1 text-sm outline-none text-slate-900 placeholder:text-slate-400"
+              />
+              <button
+                onClick={() => setSearchOpen(false)}
+                className="text-xs text-slate-400 hover:text-slate-700 px-1.5 py-0.5"
+              >
+                ESC
+              </button>
+            </div>
+            <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+              {searchQuery.trim() === '' ? (
+                <div className="p-5 text-xs text-slate-500 space-y-2">
+                  <div className="font-medium text-slate-700">快速检索示例：</div>
+                  <div className="flex flex-wrap gap-2">
+                    {['北京', '40192837', 'RBM-202611-002', '住宿标准', '峰会'].map((kw) => (
+                      <button
+                        key={kw}
+                        onClick={() => setSearchQuery(kw)}
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs"
+                      >
+                        {kw}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : searchResults.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  未找到与“{searchQuery}”匹配的业务对象
+                </div>
+              ) : (
+                searchResults.map((res) => (
+                  <button
+                    key={`${res.type}-${res.id}`}
+                    onClick={res.onClick}
+                    className="w-full text-left px-4 py-3 hover:bg-slate-50 flex items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xs text-slate-500">
+                        <span className="font-medium text-blue-700">{res.type}</span>
+                        <span>·</span>
+                        <span className="font-mono">{res.code}</span>
+                      </div>
+                      <div className="text-sm font-medium text-slate-900 truncate mt-0.5">
+                        {res.title}
+                      </div>
+                    </div>
+                    <div className="text-xs text-slate-500 shrink-0 font-mono tabular-nums">
+                      {res.meta}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
