@@ -268,8 +268,8 @@ export const EmployeeMinimalHome: React.FC = () => {
     : employeeActionItems.slice(0, 3);
 
   return (
-    <div className="mx-auto max-w-[1060px] pt-2 pb-12">
-      {/* 上半部：纯白画布上的极简报销主入口（去外盒、去重复菜单、单焦点） */}
+    <div className="mx-auto max-w-[1060px] pt-3 pb-12">
+      {/* 上半部：Linear 极简单层进入——问候语融入输入提示，直奔报销核心动作 */}
       <section
         aria-label="我要报销"
         onDragOver={(e) => {
@@ -284,34 +284,17 @@ export const EmployeeMinimalHome: React.FC = () => {
         }}
         className={`transition-colors ${isDragging ? 'rounded-2xl bg-teal-50/40 p-2 -m-2' : ''}`}
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <div className="flex items-baseline gap-3">
-            <h1 className="text-[22px] font-semibold tracking-tight text-slate-900">
-              你好，{currentEmployee.name}
-            </h1>
-            <span className="text-sm text-slate-400">发起报销</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => startGuidedClaim()}
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition hover:text-teal-700 whitespace-nowrap"
-          >
-            打开空白向导
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {/* 唯一的柔和底色输入主焦区（在纯白页面上自然突出，无外盒套内盒） */}
-        <div className="mt-4 rounded-2xl bg-[#F6F8F8] p-4 ring-1 ring-inset ring-slate-200/85 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/75 transition">
+        {/* 唯一的柔和底色输入主焦区（问候与提示融为一体，输入即退场） */}
+        <div className="rounded-2xl bg-[#F6F8F8] p-4 ring-1 ring-inset ring-slate-200/85 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/75 transition">
           <textarea
             value={quickText}
             onChange={(e) => setQuickText(e.target.value)}
-            rows={2}
-            placeholder="拖入发票、说一句话，或描述发生了什么费用（例：北京拜访客户打车 180 元，已有发票）"
+            rows={3}
+            placeholder={`你好，${currentEmployee.name}，这次想报销什么费用？可拖入发票，或直接描述（例：北京拜访客户打车 180 元，已有发票）`}
             className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
           />
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3">
             <div className="flex flex-wrap items-center gap-1">
               <input
                 ref={fileInputRef}
@@ -348,6 +331,15 @@ export const EmployeeMinimalHome: React.FC = () => {
               >
                 <Receipt className="h-3.5 w-3.5 text-slate-500" />
                 导入消费
+              </button>
+              <span className="mx-1 h-3.5 w-px bg-slate-200/90 hidden sm:inline-block" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => startGuidedClaim()}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-900"
+              >
+                <FileText className="h-3.5 w-3.5 text-slate-400" />
+                手动填单
               </button>
             </div>
 

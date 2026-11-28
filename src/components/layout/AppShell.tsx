@@ -447,7 +447,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const SidebarContent = (
     <div className="flex flex-col h-full bg-[#F7F9F9] border-r border-slate-200/80">
-      <div className="h-[60px] px-5 flex items-center justify-between border-b border-slate-200/70 shrink-0">
+      <div className="h-12 px-4 flex items-center justify-between border-b border-slate-200/70 shrink-0">
         <button
           onClick={() => setActivePage(visibleGroups[0]?.items[0]?.id || 'emp-home')}
           className="flex items-center gap-2.5 text-left min-w-0 group"
@@ -608,28 +608,28 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 bg-white">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-[60px] bg-white/95 backdrop-blur-xs border-b border-slate-100 px-5 lg:px-7 flex items-center justify-between gap-4">
+        {/* Top Bar (Linear-style compact 48px quiet header) */}
+        <header className="sticky top-0 z-30 h-12 bg-white/95 backdrop-blur-xs border-b border-slate-100 px-5 lg:px-7 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
+              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
               aria-label="打开菜单"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4.5 h-4.5" />
             </button>
             <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
               <span className="hidden sm:inline truncate">{activeBreadcrumb.group}</span>
               <ChevronRight className="w-3.5 h-3.5 text-slate-300 hidden sm:inline shrink-0" />
-              <span className="font-semibold text-slate-900 truncate">{activeBreadcrumb.page}</span>
+              <span className="font-medium text-slate-900 truncate">{activeBreadcrumb.page}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {/* Global Search Trigger */}
             <button
               onClick={() => setSearchOpen(true)}
-              className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-500 bg-slate-50/90 border border-slate-200/90 rounded-lg hover:bg-slate-100 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-slate-400 bg-transparent border border-slate-200/75 rounded-md hover:bg-slate-50 hover:text-slate-600 hover:border-slate-300/80 transition-colors whitespace-nowrap shrink-0"
             >
               <Search className="w-3.5 h-3.5 text-slate-400" />
               <span className="hidden xl:inline">搜索单号、发票、规则...</span>
@@ -637,17 +637,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             {/* Enterprise Governance Mode Quick Switcher (民企敏捷 / 国企强控 / 外企合规) */}
             <div
-              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-teal-50/60 border border-teal-200/80 rounded-lg shrink-0 hover:border-teal-300 transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/70 hover:bg-slate-100 border border-transparent hover:border-slate-200/80 rounded-md shrink-0 transition-colors"
               title={`当前企业治理模式：${activeGovProfile.name} — ${activeGovProfile.tagline}`}
             >
-              <Building2 className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+              <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <select
                 value={state.enterpriseGovernanceMode}
                 onChange={(e) =>
                   setEnterpriseGovernanceMode(e.target.value as EnterpriseGovernanceMode)
                 }
                 aria-label="切换企业治理模式"
-                className="bg-transparent text-xs font-medium text-teal-900 outline-none cursor-pointer whitespace-nowrap"
+                className="bg-transparent text-xs font-medium text-slate-700 outline-none cursor-pointer whitespace-nowrap"
               >
                 {GOVERNANCE_MODE_LIST.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -658,17 +658,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
 
             {/* Role Switcher Segmented Bar */}
-            <div className="hidden sm:flex items-center p-1 bg-slate-100/90 rounded-lg border border-slate-200/70 shrink-0">
+            <div className="hidden sm:flex items-center p-0.5 bg-slate-100/80 rounded-md border border-slate-200/60 shrink-0">
               {ROLE_OPTIONS.map((opt) => {
                 const active = state.currentRole === opt.role;
                 return (
                   <button
                     key={opt.role}
                     onClick={() => switchRole(opt.role)}
-                    className={`px-2.5 py-1 text-xs rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 py-1 text-xs rounded-[5px] transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-white text-teal-800 font-semibold shadow-xs'
-                        : 'font-medium text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-slate-900 font-medium shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                        : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
                     {opt.label}
