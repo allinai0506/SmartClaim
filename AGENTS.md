@@ -6,6 +6,7 @@
 ## 1. 顶级规范与入口文档
 - 产品定位、核心功能与技术栈 → [README.md](./README.md)
 - 强制红线、前后端禁忌、财务守恒铁律与安全要求 → [RULES.md](./RULES.md)
+- UI/UX 视觉与交互设计规范（唯一设计事实来源） → [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md)
 - 执行入口、命令清单、验收清单与环境坑点 → [CLAUDE.md](./CLAUDE.md)
 
 ## 2. 工程与运行时配置
@@ -80,4 +81,5 @@
 
 ## 8. 变更前必读指针
 - 架构与安全红线 → 先读 [RULES.md](./RULES.md)（特别是前后端禁忌、财务守恒与安全要求）。
+- 视觉与交互规范 → 凡涉及页面、样式或组件变更，先读 [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md)。
 - 命令与防坑排查 → 先读 [CLAUDE.md](./CLAUDE.md)（特别是 `localStorage` 字段兼容与高频命名陷阱）。

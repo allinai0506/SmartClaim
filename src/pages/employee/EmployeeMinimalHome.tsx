@@ -271,7 +271,7 @@ export const EmployeeMinimalHome: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-[1060px] pt-3 pb-12">
-      {/* 上半部：全场唯一主角——纯白微浮感智能报销输入区（含顶部一体化上下文提醒 + 主次分明工具栏） */}
+      {/* 上半部：全场唯一主角——纯白微浮感智能报销输入区（严格 15px / 14px / 13px 三级字号阶梯） */}
       <section
         aria-label="我要报销"
         onDragOver={(e) => {
@@ -286,29 +286,29 @@ export const EmployeeMinimalHome: React.FC = () => {
         }}
       >
         <div
-          className={`rounded-2xl border bg-white overflow-hidden transition-all ${
+          className={`rounded-2xl border bg-white overflow-hidden transition-[border-color,box-shadow] duration-200 ${
             isDragging
               ? 'border-teal-500 ring-2 ring-teal-500/20 shadow-[0_8px_28px_-6px_rgba(15,118,110,0.16)]'
               : 'border-slate-200/95 shadow-[0_2px_14px_-4px_rgba(15,23,42,0.07),0_1px_2px_rgba(15,23,42,0.04)] focus-within:border-teal-600/75 focus-within:shadow-[0_6px_24px_-6px_rgba(15,118,110,0.14),0_1px_3px_rgba(15,23,42,0.05)]'
           }`}
         >
-          {/* 顶部一体化个人前置上下文细条（仅存在待核销借款 / 已批申请 / 部门控额时按需浮现） */}
+          {/* 顶部一体化个人前置上下文细条（13px，仅存在待核销借款 / 已批申请 / 部门控额时按需浮现） */}
           {hasContextStrip && (
             <div
               aria-label="与本次报销相关的个人提醒"
-              className="flex flex-wrap items-center gap-x-6 gap-y-1.5 border-b border-slate-100 bg-[#F8FAFA] px-5 py-2.5 text-xs"
+              className="flex flex-wrap items-center gap-x-6 gap-y-1.5 border-b border-slate-100 bg-[#F8FAFA] px-5 py-2.5 text-[13px]"
             >
               {openAdvanceTotal > 0 && (
                 <div className="flex items-center gap-2">
                   <span className="h-1.5 w-1.5 rounded-full bg-teal-600 shrink-0" aria-hidden="true" />
                   <span className="text-slate-500">未核销借款</span>
-                  <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                  <span className="font-semibold text-slate-900 tabular-nums">
                     ¥{openAdvanceTotal.toLocaleString()}
                   </span>
                   <button
                     type="button"
                     onClick={() => startGuidedClaim({ enableAdvanceOffset: true })}
-                    className="ml-0.5 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+                    className="ml-0.5 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap transition-colors"
                   >
                     一键冲销 →
                   </button>
@@ -316,13 +316,13 @@ export const EmployeeMinimalHome: React.FC = () => {
               )}
 
               {openAdvanceTotal > 0 && approvedPendingRequests.length > 0 && (
-                <span className="hidden sm:block h-3 w-px bg-slate-200/90" aria-hidden="true" />
+                <span className="hidden sm:block h-3.5 w-px bg-slate-200/90" aria-hidden="true" />
               )}
 
               {approvedPendingRequests.length > 0 && (
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 shrink-0" aria-hidden="true" />
-                  <span className="text-slate-500 shrink-0">
+                  <span className="text-slate-500 shrink-0 tabular-nums">
                     已批申请 ({approvedPendingRequests.length})
                   </span>
                   <span className="truncate font-medium text-slate-800 max-w-[260px]">
@@ -333,7 +333,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                     onClick={() =>
                       startGuidedClaim({ expenseRequestId: approvedPendingRequests[0].id })
                     }
-                    className="ml-0.5 shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+                    className="ml-0.5 shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap transition-colors"
                   >
                     按此报销 →
                   </button>
@@ -342,12 +342,12 @@ export const EmployeeMinimalHome: React.FC = () => {
 
               {govProfile.showAvailableBudgetToEmployee && deptAvailableBudget !== null && (
                 <>
-                  <span className="hidden sm:block h-3 w-px bg-slate-200/90" aria-hidden="true" />
+                  <span className="hidden sm:block h-3.5 w-px bg-slate-200/90" aria-hidden="true" />
                   <div className="flex items-center gap-2">
                     <span className="text-slate-500">
                       部门预算余量 ({govProfile.shortLabel})
                     </span>
-                    <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                    <span className="font-semibold text-slate-900 tabular-nums">
                       ¥{deptAvailableBudget.toLocaleString()}
                     </span>
                   </div>
@@ -382,7 +382,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-[0_1px_1px_rgba(15,23,42,0.03)] transition hover:border-teal-300 hover:text-teal-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-[13px] font-medium text-slate-800 shadow-[0_1px_1px_rgba(15,23,42,0.03)] transition-colors hover:border-teal-300 hover:text-teal-800"
               >
                 <Upload className="h-3.5 w-3.5 text-teal-700" />
                 上传发票
@@ -391,7 +391,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={() => startGuidedClaim({ text: '' })}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/55 hover:text-slate-900"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-slate-500 transition-colors hover:bg-slate-200/55 hover:text-slate-900"
               >
                 <Receipt className="h-3.5 w-3.5 text-slate-400" />
                 导入消费
@@ -399,7 +399,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSimulatedVoice}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                   isVoiceListening
                     ? 'bg-teal-50 text-teal-800'
                     : 'text-slate-500 hover:bg-slate-200/55 hover:text-slate-900'
@@ -414,7 +414,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={() => startGuidedClaim()}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/55 hover:text-slate-900 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-slate-500 transition-colors hover:bg-slate-200/55 hover:text-slate-900 whitespace-nowrap"
               >
                 <FileText className="h-3.5 w-3.5 text-slate-400" />
                 手动填单
@@ -422,7 +422,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={handleStartWithText}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-teal-800 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-1.5 text-[13px] font-medium text-white shadow-xs transition-colors hover:bg-teal-800 whitespace-nowrap"
               >
                 帮我检查并报销
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -431,8 +431,8 @@ export const EmployeeMinimalHome: React.FC = () => {
           </div>
         </div>
 
-        {/* 唯一的轻量常用快捷场景行（去演示脚本括号，真实自然） */}
-        <div className="mt-3 px-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-400">
+        {/* 唯一的轻量常用快捷场景行（13px，去演示脚本括号，真实自然） */}
+        <div className="mt-3 px-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-slate-400">
           <span className="text-slate-400">常用场景</span>
           {GUIDED_DEMO_SCENARIOS.slice(0, 3).map((preset, idx) => (
             <React.Fragment key={preset.id}>
@@ -440,7 +440,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={() => startGuidedClaim({ presetId: preset.id })}
-                className="rounded-md px-1.5 py-0.5 text-xs text-slate-500 transition hover:bg-[#F4F7F7] hover:text-teal-800"
+                className="rounded-md px-1.5 py-0.5 text-[13px] text-slate-500 transition-colors hover:bg-[#F4F7F7] hover:text-teal-800"
               >
                 {preset.id === 'A'
                   ? '市内打车'
@@ -456,22 +456,22 @@ export const EmployeeMinimalHome: React.FC = () => {
       {/* 纯白画布通栏细线分隔 */}
       <hr className="my-8 border-slate-200/75" />
 
-      {/* 下半部：左右完全同构的瑞士网格双栏（统一状态点 + 两行左对齐 + 金额日期右对齐叠排） */}
+      {/* 下半部：左右完全同构的瑞士网格双栏（统一状态点 + 15px栏标题 / 14px正文金额 / 13px次级信息） */}
       <section aria-label="我的报销进度与待处理事项">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-0 lg:divide-x lg:divide-slate-200/75">
           {/* 左栏：我的报销进度 */}
           <div className="lg:pr-8 min-w-0">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-sm font-semibold text-slate-900">我的报销进度</h2>
-                <span className="text-xs text-slate-400 font-mono tabular-nums">
+                <h2 className="text-[15px] font-semibold text-slate-900">我的报销进度</h2>
+                <span className="text-[13px] text-slate-400 tabular-nums">
                   {myReimbursements.length + myEscalations.length}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setActivePage('emp-expenses')}
-                className="shrink-0 text-xs font-medium text-slate-500 hover:text-teal-700 transition-colors whitespace-nowrap"
+                className="shrink-0 text-[13px] font-medium text-slate-500 hover:text-teal-700 transition-colors whitespace-nowrap"
               >
                 查看全部
               </button>
@@ -487,7 +487,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                     setSelectedReimbId(null);
                     setSelectedTicketId(ticket.id);
                   }}
-                  className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl text-left transition hover:bg-[#F7F9F9]"
+                  className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl text-left transition-colors hover:bg-[#F7F9F9]"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
                     <span
@@ -499,7 +499,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                         <span className="truncate text-sm font-medium text-slate-900">
                           {ticket.title}
                         </span>
-                        <span className="shrink-0 text-xs font-medium text-indigo-700">
+                        <span className="shrink-0 text-[13px] font-medium text-indigo-700">
                           {ticket.status === 'pending_rule_owner'
                             ? '规则确认中'
                             : ticket.status === 'resolved_allow'
@@ -507,17 +507,17 @@ export const EmployeeMinimalHome: React.FC = () => {
                             : '确认不可报'}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-slate-500">
+                      <p className="mt-0.5 truncate text-[13px] text-slate-500">
                         {ticket.ruleOwnerName} · {ticket.createdAt}
                       </p>
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5">
                     <div className="text-right">
-                      <div className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                      <div className="text-sm font-semibold text-slate-900 tabular-nums">
                         ¥{ticket.amount.toLocaleString()}
                       </div>
-                      <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                      <div className="text-[13px] text-slate-400 tabular-nums">
                         {ticket.createdAt.slice(0, 10)}
                       </div>
                     </div>
@@ -562,7 +562,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                         setSelectedTicketId(null);
                         setSelectedReimbId(r.id);
                       }}
-                      className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl text-left transition hover:bg-[#F7F9F9]"
+                      className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl text-left transition-colors hover:bg-[#F7F9F9]"
                     >
                       <div className="flex items-start gap-2.5 min-w-0">
                         <span
@@ -574,21 +574,21 @@ export const EmployeeMinimalHome: React.FC = () => {
                             <span className="truncate text-sm font-medium text-slate-900">
                               {r.title}
                             </span>
-                            <span className={`shrink-0 text-xs font-medium ${toneClass}`}>
+                            <span className={`shrink-0 text-[13px] font-medium ${toneClass}`}>
                               {info.stage}
                             </span>
                           </div>
-                          <p className="mt-0.5 truncate text-xs text-slate-500">
+                          <p className="mt-0.5 truncate text-[13px] text-slate-500">
                             {info.handlerName} · {info.stayReason}
                           </p>
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2.5">
                         <div className="text-right">
-                          <div className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                          <div className="text-sm font-semibold text-slate-900 tabular-nums">
                             ¥{r.totalAmount.toLocaleString()}
                           </div>
-                          <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                          <div className="text-[13px] text-slate-400 tabular-nums">
                             {r.submittedAt.slice(0, 10)}
                           </div>
                         </div>
@@ -605,17 +605,17 @@ export const EmployeeMinimalHome: React.FC = () => {
           <div className="lg:pl-8 min-w-0">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-sm font-semibold text-slate-900">我需要处理</h2>
-                <span className="text-xs text-slate-400 font-mono tabular-nums">
+                <h2 className="text-[15px] font-semibold text-slate-900">我需要处理</h2>
+                <span className="text-[13px] text-slate-400 tabular-nums">
                   {employeeActionItems.length}
                 </span>
               </div>
               {employeeActionItems.length > 0 ? (
-                <span className="shrink-0 text-xs font-medium text-amber-700/90 whitespace-nowrap">
+                <span className="shrink-0 text-[13px] font-medium text-amber-700/90 whitespace-nowrap">
                   待补充或确认
                 </span>
               ) : (
-                <span className="shrink-0 text-xs text-emerald-700">已清零</span>
+                <span className="shrink-0 text-[13px] text-emerald-700">已清零</span>
               )}
             </div>
 
@@ -629,7 +629,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                 {visibleActionItems.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl transition hover:bg-[#F7F9F9]"
+                    className="flex items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl transition-colors hover:bg-[#F7F9F9]"
                   >
                     <div className="flex items-start gap-2.5 min-w-0">
                       <span
@@ -641,27 +641,27 @@ export const EmployeeMinimalHome: React.FC = () => {
                           <span className="truncate text-sm font-medium text-slate-900">
                             {item.title}
                           </span>
-                          <span className="shrink-0 text-xs font-medium text-amber-700/90">
+                          <span className="shrink-0 text-[13px] font-medium text-amber-700/90">
                             {item.tag}
                           </span>
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">{item.subtitle}</p>
+                        <p className="mt-0.5 truncate text-[13px] text-slate-500">{item.subtitle}</p>
                       </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-3">
                       <div className="text-right">
-                        <div className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                        <div className="text-sm font-semibold text-slate-900 tabular-nums">
                           ¥{item.amount.toLocaleString()}
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                        <div className="text-[13px] text-slate-400 tabular-nums">
                           {item.date}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleActionClick(item)}
-                        className="shrink-0 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800 whitespace-nowrap"
+                        className="shrink-0 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[13px] font-medium text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800 whitespace-nowrap"
                       >
                         {item.buttonLabel}
                       </button>
@@ -673,7 +673,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowAllActions((v) => !v)}
-                    className="w-full pt-3 pb-1 text-center text-xs font-medium text-slate-500 hover:text-teal-700 transition-colors"
+                    className="w-full pt-3 pb-1 text-center text-[13px] font-medium text-slate-500 hover:text-teal-700 transition-colors"
                   >
                     {showAllActions
                       ? '收起部分待办'

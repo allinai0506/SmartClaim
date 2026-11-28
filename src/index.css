@@ -2,7 +2,7 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
 
   /* Scheme B: Modern Emerald-Teal Calm Finance Tokens (Pure White Canvas + Soft Stone Sidebar) */
   --color-brand-primary: #0f766e;
@@ -29,7 +29,8 @@
   input,
   select,
   textarea {
-    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 180ms;
   }
 
   button:focus-visible,
@@ -39,8 +40,20 @@
     outline-offset: 2px;
   }
 
-  .tabular-nums {
+  .tabular-nums,
+  .font-mono {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

@@ -1,7 +1,7 @@
 # CLAUDE.md — 执行入口、命令与环境排坑指南
 
 > 本文件面向在本仓库执行研发、调试与验收任务的工程师/AI Agent，提供最短执行路径、高频命令、交付验收清单与已知环境坑点。
-> 完整目录地图见 [AGENTS.md](./AGENTS.md)，工程红线见 [RULES.md](./RULES.md)。
+> 完整目录地图见 [AGENTS.md](./AGENTS.md)，工程红线见 [RULES.md](./RULES.md)，UI/UX 视觉规范见 [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md)。
 
 ---
 
@@ -90,6 +90,7 @@ console.log('QA:', answerEmployeePolicyQuestion('北京住酒店850元能报吗�
   - [ ] 渐进披露财务守恒：一票拆多笔金额与税额守恒、多项目比例合计 `100%` 且金额守恒、借款冲销不超余额且不提前扣减 `employeeAdvances`。
 - [ ] **状态持久化兼容**：若修改了 `PlatformState` 字段，确认 `createInitialState()`、`loadPersistedState()`（旧缓存兜底）与 `buildStateFromPocConfig()` 均已同步更新。
 - [ ] **双视图与 RBAC 无回归**：员工极简模式 / 专业工作台可无缝切换且退出到极简模式时不会停留在隐藏页；财务/管理者/系统管理页面均可正常渲染。
+- [ ] **设计规范验收通过**：涉及 UI 变更时，已逐条通过 [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) 第九章「上线前设计验收清单」（纯白画布极性、双字体 + `tabular-nums`、首屏 `15/14/13px` 三级字号、`52px` 齐平顶栏、显式过渡、无 Anti-Slop 反模式）。
 
 ---
 
