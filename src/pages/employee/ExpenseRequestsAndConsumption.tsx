@@ -6,6 +6,7 @@ import {
   FileCheck2,
   GitBranch,
   Link2,
+  Loader2,
   Play,
   Plus,
   Receipt,
@@ -21,6 +22,7 @@ import {
   parseNaturalLanguageRequest,
 } from '../../engines/aiEngine';
 import { getNextStepHintForRequest, getRequestStatusMeta } from '../../engines/workflowEngine';
+import { AiExecutionSource, parseExpenseIntentWithFallback } from '../../services/aiClient';
 import { usePlatform } from '../../store/PlatformContext';
 
 export const ExpenseRequestsPage: React.FC = () => {
@@ -51,6 +53,11 @@ export const ExpenseRequestsPage: React.FC = () => {
     '我下周去北京出差三天，拜访两个客户，需要预订机票和酒店。'
   );
   const [inlinePlan, setInlinePlan] = useState<ParsedAIExpensePlan | null>(null);
+  const [isSmartFilling, setIsSmartFilling] = useState(false);
+  const [inlineAiStatus, setInlineAiStatus] = useState<{
+    source: AiExecutionSource;
+    notice?: string;
+  } | null>(null);
 
   // 业务招待表单状态
   const [hospCustomer, setHospCustomer] = useState('华东智算中心（张总一行）');
@@ -110,20 +117,30 @@ export const ExpenseRequestsPage: React.FC = () => {
       policies: state.policies,
     });
     setInlinePlan(parsed);
+    setInlineAiStatus({ source: 'fallback_local', notice: '已按本地规则预填，点击“智能填表”可调用实时模型解析' });
     setCreateOpen(true);
   };
 
-  const handleInlineSmartFill = () => {
-    const parsed = parseNaturalLanguageRequest({
-      prompt: smartPrompt,
-      employee: currentUser,
-      employees: state.employees,
-      organizations: state.organizations,
-      projects: state.projects,
-      budgets: state.budgets,
-      policies: state.policies,
-    });
-    setInlinePlan(parsed);
+  const handleInlineSmartFill = async () => {
+    if (!smartPrompt.trim() || isSmartFilling) return;
+    setIsSmartFilling(true);
+    try {
+      const { plan: parsed, source, notice } = await parseExpenseIntentWithFallback({
+        prompt: smartPrompt,
+        employee: currentUser,
+        employees: state.employees,
+        organizations: state.organizations,
+        projects: state.projects,
+        budgets: state.budgets,
+        policies: state.policies,
+        categories: state.categories,
+        pocApprovalConfig: state.pocApprovalConfig,
+      });
+      setInlinePlan(parsed);
+      setInlineAiStatus({ source, notice });
+    } finally {
+      setIsSmartFilling(false);
+    }
   };
 
   const handleSubmitInlineRequest = () => {
@@ -636,12 +653,37 @@ export const ExpenseRequestsPage: React.FC = () => {
                       className="flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:border-teal-600 focus:outline-none"
                     />
                     <button
+                      type="button"
+                      disabled={isSmartFilling || !smartPrompt.trim()}
                       onClick={handleInlineSmartFill}
-                      className="px-3.5 py-2 text-xs font-medium bg-teal-700 hover:bg-teal-800 text-white rounded-lg shadow-xs transition-colors whitespace-nowrap"
+                      className="px-3.5 py-2 text-xs font-medium bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white rounded-lg shadow-xs transition-colors whitespace-nowrap inline-flex items-center gap-1.5"
                     >
-                      智能填表
+                      {isSmartFilling && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{isSmartFilling ? '识别中…' : '智能填表'}</span>
                     </button>
                   </div>
+                  {inlineAiStatus && (
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500 pt-0.5">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                          inlineAiStatus.source === 'live_llm' ? 'bg-teal-600' : 'bg-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className={
+                          inlineAiStatus.source === 'live_llm'
+                            ? 'text-teal-700 font-medium'
+                            : 'text-slate-600'
+                        }
+                      >
+                        {inlineAiStatus.source === 'live_llm' ? '实时模型模式' : '本地规则兜底模式'}
+                      </span>
+                      {inlineAiStatus.notice && (
+                        <span className="text-slate-400 truncate">· {inlineAiStatus.notice}</span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-5 space-y-4 text-xs">

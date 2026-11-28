@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,15 +8,18 @@ import {
   FileText,
   GitBranch,
   Layers,
+  Loader2,
   Plus,
   Search,
   ShieldAlert,
+  Sparkles,
   Split,
   Upload,
   X,
 } from 'lucide-react';
 import { formatCNY, MetricStrip, PageHeader, StatusLabel } from '../../components/ui/CommonUI';
 import { SIMULATED_OCR_TEMPLATES } from '../../engines/aiEngine';
+import { AiExecutionSource, parseVoucherFileWithFallback } from '../../services/aiClient';
 import { usePlatform } from '../../store/PlatformContext';
 import { Invoice } from '../../types/domain';
 
@@ -78,6 +81,12 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
   const [drawerInvoiceId, setDrawerInvoiceId] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<'voucher' | 'xml'>('voucher');
   const [ocrModalOpen, setOcrModalOpen] = useState(false);
+  const [isOcrUploading, setIsOcrUploading] = useState(false);
+  const [ocrUploadStatus, setOcrUploadStatus] = useState<{
+    source: AiExecutionSource;
+    notice?: string;
+  } | null>(null);
+  const realFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // 一票拆多明细 inline 表单状态
   const [splitItemId, setSplitItemId] = useState<string | null>(null);
@@ -85,6 +94,23 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
   const [splitCatId, setSplitCatId] = useState<string>('cat-meal');
   const [splitNote, setSplitNote] = useState<string>('酒店账单内拆分出的餐饮/会务明细');
   const [anomalyNote, setAnomalyNote] = useState<string>('');
+
+  const handleRealVoucherUpload = async (fileList: FileList | null) => {
+    const file = fileList?.[0];
+    if (!file || isOcrUploading) return;
+    setIsOcrUploading(true);
+    try {
+      const res = await parseVoucherFileWithFallback(file);
+      setOcrUploadStatus({ source: res.source, notice: res.notice });
+      const created = uploadSimulatedInvoice(res.templateForLedger);
+      setOcrModalOpen(false);
+      setDrawerInvoiceId(created.id);
+      setPreviewTab('voucher');
+    } finally {
+      setIsOcrUploading(false);
+      if (realFileInputRef.current) realFileInputRef.current.value = '';
+    }
+  };
 
   const scopedInvoices = useMemo(() => {
     const base =
@@ -327,6 +353,8 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                       <div className="text-[10px] text-slate-400 mt-0.5">
                         {inv.verificationStatus === 'duplicate'
                           ? `与历史票 ${inv.duplicateOfInvoiceId || ''} 撞号`
+                          : inv.verificationSource === 'live_llm_ocr'
+                          ? '实时多模态识别 · 本地查重'
                           : '本地模拟验真引擎'}
                       </div>
                     </td>
@@ -470,7 +498,10 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                         {activeInvoice.typeLabel}（模拟版式凭证）
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        附件文件：{activeInvoice.fileName} · OCR 置信度 {(activeInvoice.ocrConfidence * 100).toFixed(0)}%
+                        附件文件：{activeInvoice.fileName} · OCR 置信度 {(activeInvoice.ocrConfidence * 100).toFixed(0)}% ·{' '}
+                        {activeInvoice.verificationSource === 'live_llm_ocr'
+                          ? '实时多模态模型识别'
+                          : '本地模拟引擎'}
                       </div>
                     </div>
                     <div className="text-right font-mono text-xs text-slate-700 space-y-0.5 tabular-nums">
@@ -519,6 +550,85 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                 <pre className="bg-[#0F2423] text-teal-200 p-4 rounded-xl text-[11px] font-mono overflow-x-auto leading-relaxed">
                   {generateFallbackXml(activeInvoice)}
                 </pre>
+              )}
+
+              {/* 多模态提取的票面商品明细与敏感项预警 */}
+              {activeInvoice.lineItems && activeInvoice.lineItems.length > 0 && (
+                <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <span className="font-semibold text-slate-800">
+                      票面商品 / 服务明细（共 {activeInvoice.lineItems.length} 项）
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {activeInvoice.verificationSource === 'live_llm_ocr'
+                        ? '实时多模态识别抽取'
+                        : '本地规则解析'}
+                    </span>
+                  </div>
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-white border-b border-slate-200 text-[11px] text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2 font-medium">项目名称 / 规格</th>
+                        <th className="px-3 py-2 font-medium text-right">数量</th>
+                        <th className="px-3 py-2 font-medium text-right">单价</th>
+                        <th className="px-4 py-2 font-medium text-right">金额</th>
+                        <th className="px-4 py-2 font-medium">税率</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {activeInvoice.lineItems.map((li, idx) => (
+                        <tr key={idx}>
+                          <td className="px-4 py-2 font-medium text-slate-800">
+                            {li.name}
+                            {li.specification && (
+                              <span className="ml-1 text-[11px] font-normal text-slate-500">
+                                ({li.specification})
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                            {li.quantity ?? '—'}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                            {formatCNY(li.unitPrice, true)}
+                          </td>
+                          <td className="px-4 py-2 text-right tabular-nums font-medium text-slate-900">
+                            {formatCNY(li.amount, true)}
+                          </td>
+                          <td className="px-4 py-2 text-slate-500 tabular-nums">
+                            {li.taxRate || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {activeInvoice.riskSignals && activeInvoice.riskSignals.length > 0 && (
+                <div className="border border-amber-200 bg-amber-50/70 rounded-lg p-4 space-y-2 text-xs">
+                  <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>多模态票面风险线索（共 {activeInvoice.riskSignals.length} 项）</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeInvoice.riskSignals.map((sig, idx) => (
+                      <div
+                        key={idx}
+                        className={`rounded border bg-white px-3 py-2 ${
+                          sig.level === 'high'
+                            ? 'border-rose-200 text-rose-800'
+                            : 'border-amber-200 text-amber-900'
+                        }`}
+                      >
+                        <div className="font-medium">
+                          [{sig.level === 'high' ? '高风险' : sig.level === 'warning' ? '风险预警' : '提示'} · {sig.category}]{' '}
+                          {sig.message}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
 
               {/* 异常发票处置区（重复/验真失败时显示） */}
@@ -796,7 +906,7 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="bg-white border border-slate-200 rounded-lg max-w-xl w-full shadow-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">模拟 OCR 单张发票导入与重复票测试</h3>
+              <h3 className="text-sm font-semibold text-slate-900">单张发票多模态 OCR 入库与重复票测试</h3>
               <button
                 type="button"
                 onClick={() => setOcrModalOpen(false)}
@@ -805,9 +915,52 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-3 max-h-[70vh] overflow-y-auto">
-              <div className="text-xs text-slate-500">
-                选择任一样例票据执行本地模拟 OCR 识别与号码查重（重复票据将被立即拦截并标红）：
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* 真实文件多模态上传区 */}
+              <div className="rounded-lg border border-teal-200/80 bg-teal-50/30 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-900">
+                    <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+                    <span>真实上传发票/小票/水单（多模态模型抽取明细 + 本地查重入库）</span>
+                  </div>
+                  {ocrUploadStatus && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          ocrUploadStatus.source === 'live_llm' ? 'bg-teal-600' : 'bg-slate-400'
+                        }`}
+                      />
+                      {ocrUploadStatus.source === 'live_llm' ? '实时模型模式' : '本地规则兜底模式'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  支持 JPG、PNG、WEBP、PDF（10MB 以内）。服务端实时抽取票面字段、商品级敏感项（如烟酒/洗衣费）与篡改翻拍线索；未配置模型密钥时自动回退本地规则解析。
+                </p>
+                <input
+                  ref={realFileInputRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,.pdf"
+                  className="hidden"
+                  onChange={(e) => void handleRealVoucherUpload(e.target.files)}
+                />
+                <button
+                  type="button"
+                  disabled={isOcrUploading}
+                  onClick={() => realFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition-colors hover:bg-teal-800 disabled:opacity-50"
+                >
+                  {isOcrUploading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isOcrUploading ? '多模态识别并查重入库中…' : '选择本地图片 / PDF 识别入库'}</span>
+                </button>
+              </div>
+
+              <div className="border-t border-slate-200 pt-3 text-xs text-slate-500">
+                或选择预置样例票据执行快速 OCR 与撞号查重测试（重复票据将被立即拦截并标红）：
               </div>
               {SIMULATED_OCR_TEMPLATES.map((tpl) => {
                 const isDupTpl = tpl.invoice.verificationStatus === 'duplicate';

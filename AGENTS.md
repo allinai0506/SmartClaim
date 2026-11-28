@@ -16,6 +16,7 @@
 - HTML 标题、元数据与挂载点 → [index.html](./index.html)
 - 平台元信息声明 → [metadata.json](./metadata.json)
 - 环境变量模板（仅键名，严禁密钥） → [.env.example](./.env.example)
+- 独立 Express 服务端与 Gemini 多模态代理 → [server.ts](./server.ts)、[server/geminiClient.ts](./server/geminiClient.ts)、[server/aiRoutes.ts](./server/aiRoutes.ts)
 
 ## 3. 应用骨架与共享组件
 - React 启动入口 → [src/main.tsx](./src/main.tsx)
@@ -36,6 +37,7 @@
 - 员工 3 步引导解析、渐进披露校验、5 路径解释与 AI 制度问答 → [src/engines/employeeClaimEngine.ts](./src/engines/employeeClaimEngine.ts)
 - 审批路径动态计算引擎 → [src/engines/workflowEngine.ts](./src/engines/workflowEngine.ts)
 - AI 费用助手、模拟 OCR 与制度草稿解析 → [src/engines/aiEngine.ts](./src/engines/aiEngine.ts)
+- 前端双模式 AI 服务层（实时模型 + 本地规则兜底） → [src/services/aiClient.ts](./src/services/aiClient.ts)
 
 ## 6. 治理模式、POC 模板与种子数据
 - 中国三类企业治理模式（民企敏捷 / 国企强控 / 外企合规） → [src/data/governanceModes.ts](./src/data/governanceModes.ts)

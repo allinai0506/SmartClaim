@@ -52,6 +52,34 @@ export interface ParsedAIExpensePlan {
   ruleJudgments: string[];
   aiInferences: string[];
   humanConfirmations: string[];
+  // 服务端实时模型 vs 本地规则兜底来源标记
+  aiSource?: 'live_llm' | 'fallback_local';
+  aiModel?: string;
+  aiLatencyMs?: number;
+  aiNotice?: string;
+}
+
+export interface ExtractedExpenseIntentPayload {
+  eventType: BusinessEventType;
+  destinationCity: string;
+  startDate: string;
+  endDate: string;
+  days: number;
+  nights: number;
+  clientCount: number;
+  suggestedCustomer: string;
+  matchedProjectId?: string;
+  title?: string;
+  purpose?: string;
+  estimatedItems?: {
+    categoryId: string;
+    label: string;
+    amount: number;
+    quantity: number;
+    unitLabel: string;
+  }[];
+  aiInferences?: string[];
+  humanConfirmations?: string[];
 }
 
 export function parseNaturalLanguageRequest(params: {
@@ -264,6 +292,270 @@ export function parseNaturalLanguageRequest(params: {
       '请确认是否需要保留“客户商务接待”预估项及目标客户名称',
       'AI 仅生成申请草稿，最终提交与预算占用须由您本人点击确认',
     ],
+    aiSource: 'fallback_local',
+  };
+}
+
+/**
+ * 确定性规则引擎组装器：接收服务端 LLM 抽取的结构化意图，
+ * 严格交回 ruleEngine / workflowEngine / 预算池 计算差标、预算占用与审批路径。
+ */
+export function buildParsedExpensePlanFromIntent(params: {
+  rawPrompt: string;
+  intent: ExtractedExpenseIntentPayload;
+  employee: Employee;
+  employees: Employee[];
+  organizations: Organization[];
+  projects: Project[];
+  budgets: Budget[];
+  policies: ExpensePolicy[];
+  pocApprovalConfig?: PocConfig['approvalRules'];
+  aiModel?: string;
+  aiLatencyMs?: number;
+}): ParsedAIExpensePlan {
+  const {
+    rawPrompt,
+    intent,
+    employee,
+    employees,
+    organizations,
+    projects,
+    budgets,
+    policies,
+    pocApprovalConfig,
+    aiModel,
+    aiLatencyMs,
+  } = params;
+
+  const eventTypeLabelMap: Record<BusinessEventType, string> = {
+    business_travel: '商务出差',
+    client_hospitality: '客户商务招待',
+    conference_training: '会议与培训',
+    procurement: '办公与研发采购',
+    advance_loan: '备用金借款',
+    daily_operation: '日常运营支出',
+    software_subscription: 'SaaS 软件订阅',
+  };
+  const eventType: BusinessEventType = eventTypeLabelMap[intent.eventType]
+    ? intent.eventType
+    : 'business_travel';
+  const eventTypeLabel = eventTypeLabelMap[eventType];
+
+  const destinationCity = (intent.destinationCity || '北京').trim();
+  const days = Math.min(30, Math.max(1, Math.round(intent.days || 3)));
+  const nights = Math.min(Math.max(0, days), Math.max(0, Math.round(intent.nights ?? days - 1)));
+  const clientCount = Math.min(100, Math.max(0, Math.round(intent.clientCount || 1)));
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(intent.startDate) ? intent.startDate : '2026-12-01';
+  const endDate = /^\d{4}-\d{2}-\d{2}$/.test(intent.endDate)
+    ? intent.endDate
+    : new Date(new Date(startDate).getTime() + (days - 1) * 86400000).toISOString().slice(0, 10);
+
+  const dept = organizations.find((o) => o.id === employee.departmentId);
+  const matchedProj =
+    (intent.matchedProjectId ? projects.find((p) => p.id === intent.matchedProjectId) : undefined) ||
+    projects.find((p) => p.departmentId === employee.departmentId && p.status === 'active') ||
+    projects[0];
+  const deptBudget =
+    budgets.find((b) => b.dimension === 'department' && b.departmentId === employee.departmentId) ||
+    budgets[0];
+  const budgetAvailable = deptBudget.totalAmount - deptBudget.reservedAmount - deptBudget.usedAmount;
+
+  // 严格交由确定性规则引擎获取当前城市、职级、法人主体与出发日期对应的差旅标准
+  const std = getApplicableTravelStandard(
+    policies,
+    destinationCity,
+    employee.jobLevel,
+    employee.legalEntityId,
+    startDate
+  );
+
+  // 将模型抽取的明细项与确定性标准上限结合（若模型未提取到明确金额则严格用规则引擎标准填充）
+  const breakdown: EstimatedBreakdown[] = [];
+  const rawItems = Array.isArray(intent.estimatedItems) ? intent.estimatedItems : [];
+  if (rawItems.length > 0) {
+    for (const item of rawItems) {
+      const catId = item.categoryId || 'cat-office';
+      let amount = Number(item.amount) > 0 ? Number(item.amount) : 0;
+      let standardHint = '须凭合规电子发票实报实销';
+      if (catId === 'cat-flight') {
+        if (amount <= 0) {
+          amount =
+            destinationCity === '苏州' || destinationCity === '杭州'
+              ? 320
+              : Math.min(std.flightLimit * 2, 3100);
+        }
+        standardHint = `规则引擎标准：单程 ≤ ¥${std.flightLimit.toLocaleString()}`;
+      } else if (catId === 'cat-hotel') {
+        const qty = Math.max(1, item.quantity || nights || 1);
+        if (amount <= 0) amount = std.hotelLimit * qty;
+        standardHint = `规则引擎标准：${destinationCity} ${employee.jobLevel} ≤ ¥${std.hotelLimit}/晚`;
+      } else if (catId === 'cat-local-trans') {
+        const qty = Math.max(1, item.quantity || days || 1);
+        if (amount <= 0) amount = std.localTransLimit * qty;
+        standardHint = `规则引擎标准：≤ ¥${std.localTransLimit}/天`;
+      } else if (catId === 'cat-meal') {
+        const qty = Math.max(1, item.quantity || days || 1);
+        if (amount <= 0) amount = std.mealLimit * qty;
+        standardHint = `规则引擎标准：≤ ¥${std.mealLimit}/天`;
+      } else if (catId === 'cat-hospitality') {
+        const guests = Math.max(2, item.quantity || clientCount * 2 || 4);
+        if (amount <= 0) amount = Math.min(1800, guests * std.hospitalityPerCapita);
+        standardHint = `规则引擎标准：人均 ≤ ¥${std.hospitalityPerCapita}，须填报客户名单`;
+      } else if (catId === 'cat-office') {
+        if (amount <= 0) amount = 3200;
+        standardHint = '单笔超 ¥200 须关联增值税电子专票';
+      } else if (amount <= 0) {
+        amount = 1000;
+      }
+
+      breakdown.push({
+        categoryId: catId,
+        label: item.label || '业务预计费用',
+        amount,
+        standardHint,
+      });
+    }
+  } else {
+    // 若模型未列出具体明细，使用确定性规则引擎生成标准差旅/业务明细
+    if (eventType === 'business_travel') {
+      const flightCost =
+        destinationCity === '苏州' || destinationCity === '杭州'
+          ? 320
+          : Math.min(std.flightLimit * 2, 3100);
+      breakdown.push({
+        categoryId: 'cat-flight',
+        label:
+          destinationCity === '苏州' || destinationCity === '杭州'
+            ? '往返高铁票（二等座）'
+            : `上海-${destinationCity}往返机票（经济舱）`,
+        amount: flightCost,
+        standardHint: `规则引擎标准：单程 ≤ ¥${std.flightLimit.toLocaleString()}`,
+      });
+      if (nights > 0) {
+        breakdown.push({
+          categoryId: 'cat-hotel',
+          label: `${destinationCity}协议商务酒店（${nights}晚）`,
+          amount: std.hotelLimit * nights,
+          standardHint: `规则引擎标准：${destinationCity} ${employee.jobLevel} ≤ ¥${std.hotelLimit}/晚`,
+        });
+      }
+      breakdown.push({
+        categoryId: 'cat-local-trans',
+        label: `市内交通打车（${days}天）`,
+        amount: std.localTransLimit * days,
+        standardHint: `规则引擎标准：≤ ¥${std.localTransLimit}/天`,
+      });
+      breakdown.push({
+        categoryId: 'cat-meal',
+        label: `差旅个人餐补（${days}天）`,
+        amount: std.mealLimit * days,
+        standardHint: `规则引擎标准：≤ ¥${std.mealLimit}/天`,
+      });
+      if (clientCount > 0) {
+        const hospGuests = Math.max(4, clientCount * 2);
+        breakdown.push({
+          categoryId: 'cat-hospitality',
+          label: `客户商务接待预估（约${hospGuests}人次）`,
+          amount: Math.min(1800, hospGuests * std.hospitalityPerCapita),
+          standardHint: `规则引擎标准：人均 ≤ ¥${std.hospitalityPerCapita}`,
+        });
+      }
+    } else if (eventType === 'procurement') {
+      breakdown.push({
+        categoryId: 'cat-office',
+        label: '业务所需设备与耗材采购',
+        amount: 3200,
+        standardHint: '单笔超 ¥200 须关联增值税电子专票',
+      });
+    } else {
+      breakdown.push({
+        categoryId: 'cat-hospitality',
+        label: '客户商务招待费用',
+        amount: Math.max(600, Math.min(1800, Math.max(2, clientCount * 2) * std.hospitalityPerCapita)),
+        standardHint: `人均 ≤ ¥${std.hospitalityPerCapita}，须填报客户名单`,
+      });
+    }
+  }
+
+  const totalEstimatedAmount = breakdown.reduce((s, b) => s + b.amount, 0);
+  const isOverBudget = totalEstimatedAmount > budgetAvailable;
+
+  // 严格交由确定性工作流引擎推荐审批路径
+  const approvalPath = computeRequestApprovalPath({
+    applicant: employee,
+    employees,
+    totalAmount: totalEstimatedAmount,
+    isOverBudget,
+    pocApprovalConfig,
+  });
+
+  const title =
+    intent.title && intent.title.trim().length > 2
+      ? intent.title.trim()
+      : eventType === 'business_travel'
+      ? `${destinationCity}客户拜访出差申请（${days}天）`
+      : `${destinationCity}${eventTypeLabel}申请`;
+
+  const purpose =
+    intent.purpose && intent.purpose.trim().length > 4
+      ? intent.purpose.trim()
+      : rawPrompt.trim();
+
+  return {
+    rawPrompt: rawPrompt.trim(),
+    eventType,
+    eventTypeLabel,
+    title,
+    purpose,
+    destinationCity,
+    cityTier: std.cityTier,
+    startDate,
+    endDate,
+    days,
+    nights,
+    clientCount,
+    suggestedCustomer:
+      intent.suggestedCustomer?.trim() || matchedProj?.customerName || '重点目标客户',
+    suggestedProjectId: matchedProj?.id,
+    suggestedProjectName: matchedProj?.name,
+    applicant: employee,
+    departmentName: dept?.name || '所属部门',
+    budget: deptBudget,
+    budgetAvailable,
+    breakdown,
+    totalEstimatedAmount,
+    isOverBudget,
+    matchedPolicyIds: std.matchedPolicyIds,
+    matchedPolicySummary: [
+      `${std.matchedHotelPolicyName}：≤ ¥${std.hotelLimit}/晚`,
+      `城际交通标准：经济舱单程 ≤ ¥${std.flightLimit}`,
+      `市内交通与餐饮：各 ≤ ¥${std.localTransLimit}/天`,
+      `客户招待标准：人均 ≤ ¥${std.hospitalityPerCapita}`,
+    ],
+    approvalPath,
+    confirmedFacts: [
+      `申请人：${employee.name}（${employee.empNo} · ${employee.jobLevelLabel} · ${dept?.name || ''}）`,
+      `预算池：${deptBudget.name}，当前可用余额 ¥${budgetAvailable.toLocaleString()}`,
+      `模型结构化提取：目的地【${destinationCity}】，行程【${days}天${nights}晚】，业务意图【${eventTypeLabel}】`,
+    ],
+    ruleJudgments: [
+      `规则引擎命中《${std.matchedHotelPolicyName}》：住宿控标上限 ¥${std.hotelLimit}/晚`,
+      isOverBudget
+        ? `规则引擎预警：预计总额 ¥${totalEstimatedAmount.toLocaleString()} 超出当前可用预算`
+        : `预算控制规则校验通过：预计占用 ¥${totalEstimatedAmount.toLocaleString()}，占用后余额 ¥${(budgetAvailable - totalEstimatedAmount).toLocaleString()}`,
+      `工作流引擎自动路由：需经 ${approvalPath.map((s) => `${s.approverName}(${s.stepName})`).join(' → ')}`,
+    ],
+    aiInferences:
+      intent.aiInferences && intent.aiInferences.length > 0
+        ? intent.aiInferences
+        : [`实时大模型已根据语义匹配关联项目【${matchedProj?.name || '部门归口'}】与预计费用类别`],
+    humanConfirmations:
+      intent.humanConfirmations && intent.humanConfirmations.length > 0
+        ? intent.humanConfirmations
+        : ['请核对具体起止日期、客户名称与各项预计金额，最终提交须由您本人确认'],
+    aiSource: 'live_llm',
+    aiModel,
+    aiLatencyMs,
   };
 }
 

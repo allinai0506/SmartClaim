@@ -4,6 +4,7 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  Loader2,
   MapPin,
   Plus,
   Send,
@@ -13,9 +14,10 @@ import {
   User,
 } from 'lucide-react';
 import { PageHeader, formatCNY } from '../../components/ui/CommonUI';
-import { ParsedAIExpensePlan, parseNaturalLanguageRequest } from '../../engines/aiEngine';
+import { ParsedAIExpensePlan } from '../../engines/aiEngine';
 import { getApplicableTravelStandard } from '../../engines/ruleEngine';
 import { computeRequestApprovalPath } from '../../engines/workflowEngine';
+import { AiExecutionSource, parseExpenseIntentWithFallback } from '../../services/aiClient';
 import { usePlatform } from '../../store/PlatformContext';
 import { EstimatedBreakdown } from '../../types/domain';
 
@@ -32,6 +34,8 @@ export const AIExpenseAssistantPage: React.FC = () => {
 
   const [prompt, setPrompt] = useState(QUICK_PROMPTS[0]);
   const [plan, setPlan] = useState<ParsedAIExpensePlan | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ source: AiExecutionSource; notice?: string } | null>(null);
   const [submittedInfo, setSubmittedInfo] = useState<{
     reqCode: string;
     eventCode: string;
@@ -48,30 +52,37 @@ export const AIExpenseAssistantPage: React.FC = () => {
   const [editCustomer, setEditCustomer] = useState('');
   const [editBreakdown, setEditBreakdown] = useState<EstimatedBreakdown[]>([]);
 
-  const handleAnalyze = (customPrompt?: string) => {
+  const handleAnalyze = async (customPrompt?: string) => {
     const input = (customPrompt ?? prompt).trim();
-    if (!input) return;
+    if (!input || isAnalyzing) return;
     if (customPrompt) setPrompt(customPrompt);
-    const parsed = parseNaturalLanguageRequest({
-      prompt: input,
-      employee: currentUser,
-      employees: state.employees,
-      organizations: state.organizations,
-      projects: state.projects,
-      budgets: state.budgets,
-      policies: state.policies,
-      pocApprovalConfig: state.pocApprovalConfig,
-    });
-    setPlan(parsed);
-    setEditTitle(parsed.title);
-    setEditPurpose(parsed.purpose);
-    setEditCity(parsed.destinationCity);
-    setEditStartDate(parsed.startDate);
-    setEditEndDate(parsed.endDate);
-    setEditProjectId(parsed.suggestedProjectId || '');
-    setEditCustomer(parsed.suggestedCustomer);
-    setEditBreakdown(parsed.breakdown);
-    setSubmittedInfo(null);
+    setIsAnalyzing(true);
+    try {
+      const { plan: parsed, source, notice } = await parseExpenseIntentWithFallback({
+        prompt: input,
+        employee: currentUser,
+        employees: state.employees,
+        organizations: state.organizations,
+        projects: state.projects,
+        budgets: state.budgets,
+        policies: state.policies,
+        categories: state.categories,
+        pocApprovalConfig: state.pocApprovalConfig,
+      });
+      setPlan(parsed);
+      setAiStatus({ source, notice });
+      setEditTitle(parsed.title);
+      setEditPurpose(parsed.purpose);
+      setEditCity(parsed.destinationCity);
+      setEditStartDate(parsed.startDate);
+      setEditEndDate(parsed.endDate);
+      setEditProjectId(parsed.suggestedProjectId || '');
+      setEditCustomer(parsed.suggestedCustomer);
+      setEditBreakdown(parsed.breakdown);
+      setSubmittedInfo(null);
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   const totalEdited = editBreakdown.reduce((s, b) => s + Number(b.amount || 0), 0);
@@ -173,24 +184,46 @@ export const AIExpenseAssistantPage: React.FC = () => {
           />
           <button
             onClick={() => handleAnalyze()}
-            className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium rounded-lg shadow-xs transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 self-stretch sm:self-auto"
+            disabled={isAnalyzing || !prompt.trim()}
+            className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-medium rounded-lg shadow-xs transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 self-stretch sm:self-auto"
           >
-            <Sparkles className="w-4 h-4" />
-            <span>智能识别并生成申请</span>
+            {isAnalyzing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+            <span>{isAnalyzing ? '正在解析业务意图…' : '智能识别并生成申请'}</span>
           </button>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-400">快捷场景示例：</span>
-          {QUICK_PROMPTS.map((q, idx) => (
-            <button
-              key={idx}
-              onClick={() => handleAnalyze(q)}
-              className="text-left text-blue-700 hover:text-blue-900 hover:underline transition-colors"
-            >
-              “{q}”
-            </button>
-          ))}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-400">快捷场景示例：</span>
+            {QUICK_PROMPTS.map((q, idx) => (
+              <button
+                key={idx}
+                disabled={isAnalyzing}
+                onClick={() => handleAnalyze(q)}
+                className="text-left text-teal-700 hover:text-teal-900 hover:underline transition-colors disabled:opacity-50"
+              >
+                “{q}”
+              </button>
+            ))}
+          </div>
+          {aiStatus && (
+            <div className="flex items-center gap-1.5 text-[13px] text-slate-500">
+              <span
+                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                  aiStatus.source === 'live_llm' ? 'bg-teal-600' : 'bg-slate-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span className={aiStatus.source === 'live_llm' ? 'text-teal-700 font-medium' : 'text-slate-600'}>
+                {aiStatus.source === 'live_llm' ? '实时模型模式' : '本地规则兜底模式'}
+              </span>
+              {aiStatus.notice && <span className="text-slate-400">· {aiStatus.notice}</span>}
+            </div>
+          )}
         </div>
       </div>
 

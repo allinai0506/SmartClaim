@@ -29,6 +29,21 @@ export type GuidedRuleOutcome =
   | 'E_UNCOVERED_OR_CONFLICT'
   | 'CORP_CARD_NOT_REIMBURSEMENT';
 
+export interface VoucherLineItem {
+  name: string;
+  specification?: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  taxRate?: string;
+}
+
+export interface VoucherRiskSignal {
+  level: 'info' | 'warning' | 'high';
+  category: string;
+  message: string;
+}
+
 export interface UploadedVoucherDraft {
   id: string;
   fileName: string;
@@ -37,10 +52,20 @@ export interface UploadedVoucherDraft {
   invoiceNumber: string;
   invoiceCode: string;
   sellerName: string;
+  sellerTaxId?: string;
+  buyerName?: string;
   issueDate: string;
   amount: number;
   taxAmount: number;
+  currency?: string;
+  suggestedCategoryId?: string;
+  city?: string;
+  ocrConfidence?: number;
   ocrSummary: string;
+  ocrSource?: 'live_llm' | 'fallback_local';
+  ocrModel?: string;
+  lineItems?: VoucherLineItem[];
+  riskSignals?: VoucherRiskSignal[];
 }
 
 export interface MinimalFollowUpQuestion {
@@ -1428,6 +1453,10 @@ export interface PolicyQaReply {
   escalationExplanation?: GuidedRuleExplanation;
   ruleOwnerName: string;
   createdAt: string;
+  aiSource?: 'live_llm' | 'fallback_local';
+  aiModel?: string;
+  aiLatencyMs?: number;
+  aiNotice?: string;
 }
 
 export const POLICY_QA_SUGGESTIONS: string[] = [

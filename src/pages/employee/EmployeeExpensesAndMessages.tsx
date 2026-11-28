@@ -8,6 +8,7 @@ import {
   ChevronUp,
   CreditCard,
   FileText,
+  Loader2,
   Receipt,
   Send,
   ShieldCheck,
@@ -17,9 +18,9 @@ import { getGovernanceProfile } from '../../data/governanceModes';
 import {
   POLICY_QA_SUGGESTIONS,
   PolicyQaReply,
-  answerEmployeePolicyQuestion,
   mapReimbursementToConsumerProgress,
 } from '../../engines/employeeClaimEngine';
+import { askPolicyQuestionWithFallback } from '../../services/aiClient';
 import { usePlatform } from '../../store/PlatformContext';
 
 // ==================== 员工导航 3：我的费用 ====================
@@ -421,6 +422,7 @@ export const EmployeePolicyHelpPage: React.FC = () => {
 
   const [questionInput, setQuestionInput] = useState('');
   const [qaHistory, setQaHistory] = useState<PolicyQaReply[]>([]);
+  const [isAskingQa, setIsAskingQa] = useState(false);
   const [escalatedReplyIds, setEscalatedReplyIds] = useState<Record<string, string>>({});
   const [showAllPolicies, setShowAllPolicies] = useState(false);
 
@@ -448,12 +450,17 @@ export const EmployeePolicyHelpPage: React.FC = () => {
       );
   }, [state.policies, questionInput]);
 
-  const handleAsk = (customQuestion?: string) => {
+  const handleAsk = async (customQuestion?: string) => {
     const text = (customQuestion !== undefined ? customQuestion : questionInput).trim();
-    if (!text) return;
-    const reply = answerEmployeePolicyQuestion(text, state, currentEmployee);
-    setQaHistory((prev) => [reply, ...prev]);
-    setQuestionInput('');
+    if (!text || isAskingQa) return;
+    setIsAskingQa(true);
+    try {
+      const reply = await askPolicyQuestionWithFallback(text, state, currentEmployee);
+      setQaHistory((prev) => [reply, ...prev]);
+      setQuestionInput('');
+    } finally {
+      setIsAskingQa(false);
+    }
   };
 
   const handleEscalateFromQa = (reply: PolicyQaReply) => {
@@ -507,11 +514,15 @@ export const EmployeePolicyHelpPage: React.FC = () => {
           </div>
           <button
             type="submit"
-            disabled={!questionInput.trim()}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={!questionInput.trim() || isAskingQa}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Send className="h-4 w-4" />
-            提问
+            {isAskingQa ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Send className="h-4 w-4" />
+            )}
+            {isAskingQa ? '检索中…' : '提问'}
           </button>
         </form>
 
@@ -521,8 +532,9 @@ export const EmployeePolicyHelpPage: React.FC = () => {
             <button
               key={s}
               type="button"
-              onClick={() => handleAsk(s)}
-              className="rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1 text-left text-xs text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800"
+              disabled={isAskingQa}
+              onClick={() => void handleAsk(s)}
+              className="rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1 text-left text-xs text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800 disabled:opacity-50"
             >
               {s}
             </button>
@@ -562,9 +574,26 @@ export const EmployeePolicyHelpPage: React.FC = () => {
 
                 {/* AI 结论与解释 */}
                 <div className="space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold">
-                    <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-                    <span className={toneText}>{item.badgeLabel}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 font-semibold">
+                      <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                      <span className={toneText}>{item.badgeLabel}</span>
+                    </div>
+                    {item.aiSource && (
+                      <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            item.aiSource === 'live_llm' ? 'bg-teal-600' : 'bg-slate-400'
+                          }`}
+                        />
+                        <span>
+                          {item.aiSource === 'live_llm' ? '实时模型模式' : '本地规则兜底模式'}
+                        </span>
+                        {item.aiNotice && (
+                          <span className="hidden sm:inline text-slate-400">· {item.aiNotice}</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <h2 className="text-base font-semibold text-slate-900">{item.headline}</h2>
                   {item.answerParagraphs.map((para, idx) => (

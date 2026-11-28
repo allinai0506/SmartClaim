@@ -516,12 +516,25 @@ export interface Invoice {
     | 'red_flushed'
     | 'voided'
     | 'quarantined';
-  verificationSource?: 'simulated_local_engine';
+  verificationSource?: 'simulated_local_engine' | 'live_llm_ocr';
   attachmentFormat?: 'XML+OFD' | 'PDF' | 'JPG';
   xmlPreview?: string;
   duplicateOfInvoiceId?: string;
   invalidReason?: string;
   invalidAt?: string;
+  lineItems?: {
+    name: string;
+    specification?: string;
+    quantity: number;
+    unitPrice: number;
+    amount: number;
+    taxRate?: string;
+  }[];
+  riskSignals?: {
+    level: 'info' | 'warning' | 'high';
+    category: string;
+    message: string;
+  }[];
   fileName: string;
   uploadedAt: string;
 }

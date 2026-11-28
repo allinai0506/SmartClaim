@@ -10,6 +10,7 @@ import {
   CreditCard,
   FileCheck2,
   HelpCircle,
+  Loader2,
   Mic,
   Paperclip,
   Receipt,
@@ -32,6 +33,7 @@ import {
   evaluateGuidedEmployeeClaim,
   parseEmployeeExpenseInput,
 } from '../../engines/employeeClaimEngine';
+import { AiExecutionSource, parseVoucherFileWithFallback } from '../../services/aiClient';
 import { usePlatform } from '../../store/PlatformContext';
 import { Reimbursement, RuleEscalationTicket } from '../../types/domain';
 
@@ -69,6 +71,11 @@ export const GuidedClaimPage: React.FC = () => {
   const [draft, setDraft] = useState<GuidedExpenseDraft | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isParsingVoucher, setIsParsingVoucher] = useState(false);
+  const [voucherAiStatus, setVoucherAiStatus] = useState<{
+    source: AiExecutionSource;
+    notice?: string;
+  } | null>(null);
   const [showSpendImport, setShowSpendImport] = useState(false);
   const [showMoreSettings, setShowMoreSettings] = useState(false);
 
@@ -347,28 +354,46 @@ export const GuidedClaimPage: React.FC = () => {
     setSubmitError(null);
   };
 
-  const handleFilesAdded = (files: FileList | null, targetStep: 1 | 2) => {
-    if (!files || files.length === 0) return;
-    const added = Array.from(files).map((f) =>
-      createVoucherFromUploadedFile(f.name, draft?.amount)
-    );
-    const nextVouchers = [...vouchers, ...added];
-    setVouchers(nextVouchers);
-    if (targetStep === 2 && draft) {
-      updateDraft({
-        vouchers: nextVouchers,
-        hasInvoice: true,
-      });
-    } else if (draft) {
-      updateDraft({
-        vouchers: nextVouchers,
-        hasInvoice: true,
-        amount: draft.amount > 0 ? draft.amount : added[0]?.amount || 0,
-      });
-    } else {
-      const autoText = rawInput.trim() || `上传了 ${added.map((a) => a.fileName).join('、')}`;
-      setRawInput(autoText);
-      runParse(autoText, nextVouchers, 'upload');
+  const handleFilesAdded = async (files: FileList | null, targetStep: 1 | 2) => {
+    if (!files || files.length === 0 || isParsingVoucher) return;
+    setIsParsingVoucher(true);
+    try {
+      const results = await Promise.all(
+        Array.from(files).map((f) => parseVoucherFileWithFallback(f, draft?.amount))
+      );
+      const added = results.map((r) => r.voucher);
+      const primaryStatus = results.find((r) => r.source === 'live_llm') || results[0];
+      if (primaryStatus) {
+        setVoucherAiStatus({ source: primaryStatus.source, notice: primaryStatus.notice });
+      }
+      const nextVouchers = [...vouchers, ...added];
+      setVouchers(nextVouchers);
+      if (targetStep === 2 && draft) {
+        updateDraft({
+          vouchers: nextVouchers,
+          hasInvoice: true,
+        });
+      } else if (draft) {
+        const firstParsed = added[0];
+        updateDraft({
+          vouchers: nextVouchers,
+          hasInvoice: true,
+          amount: draft.amount > 0 ? draft.amount : firstParsed?.amount || 0,
+          merchant:
+            draft.merchant && draft.merchant !== '待识别商户'
+              ? draft.merchant
+              : firstParsed?.sellerName || draft.merchant,
+          city: draft.city || firstParsed?.city || '上海',
+        });
+      } else {
+        const autoText = rawInput.trim() || `上传了 ${added.map((a) => a.fileName).join('、')}`;
+        setRawInput(autoText);
+        runParse(autoText, nextVouchers, 'upload');
+      }
+    } finally {
+      setIsParsingVoucher(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (step2FileInputRef.current) step2FileInputRef.current.value = '';
     }
   };
 
@@ -641,17 +666,22 @@ export const GuidedClaimPage: React.FC = () => {
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept=".pdf,.png,.jpg,.jpeg,.xml,.ofd"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.xml,.ofd"
                   className="hidden"
-                  onChange={(e) => handleFilesAdded(e.target.files, 1)}
+                  onChange={(e) => void handleFilesAdded(e.target.files, 1)}
                 />
                 <button
                   type="button"
+                  disabled={isParsingVoucher}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
                 >
-                  <Upload className="h-3.5 w-3.5 text-slate-500" />
-                  上传发票/PDF/图片
+                  {isParsingVoucher ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-700" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5 text-slate-500" />
+                  )}
+                  {isParsingVoucher ? '多模态识别中…' : '上传发票/PDF/图片'}
                 </button>
                 <button
                   type="button"
@@ -686,34 +716,113 @@ export const GuidedClaimPage: React.FC = () => {
               </button>
             </div>
 
+            {/* 多模态识别进行中提示 */}
+            {isParsingVoucher && (
+              <div className="mt-4 flex items-center gap-2 rounded-xl border border-teal-200/80 bg-teal-50/40 px-3.5 py-2.5 text-xs text-teal-800">
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                <span>正在识别电子票据的票面字段、商品明细与合规风险线索…</span>
+              </div>
+            )}
+
             {/* 已上传的发票/凭证列表 */}
             {vouchers.length > 0 && (
               <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
-                <div className="text-xs font-medium text-slate-600">已关联的电子凭证</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-slate-600">已关联的电子凭证</span>
+                  {voucherAiStatus && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          voucherAiStatus.source === 'live_llm' ? 'bg-teal-600' : 'bg-slate-400'
+                        }`}
+                      />
+                      <span>
+                        {voucherAiStatus.source === 'live_llm' ? '实时模型模式' : '本地规则兜底模式'}
+                      </span>
+                      {voucherAiStatus.notice && (
+                        <span className="hidden sm:inline text-slate-400">· {voucherAiStatus.notice}</span>
+                      )}
+                    </span>
+                  )}
+                </div>
                 {vouchers.map((v) => (
                   <div
                     key={v.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs space-y-2"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <FileCheck2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                      <div className="min-w-0">
-                        <div className="truncate font-medium text-slate-800">{v.fileName}</div>
-                        <div className="text-slate-500">{v.ocrSummary}</div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileCheck2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate font-medium text-slate-800">{v.fileName}</span>
+                            {v.ocrSource && (
+                              <span
+                                className={`text-[11px] font-medium ${
+                                  v.ocrSource === 'live_llm' ? 'text-teal-700' : 'text-slate-500'
+                                }`}
+                              >
+                                {v.ocrSource === 'live_llm' ? '实时多模态识别' : '本地规则解析'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-slate-500">{v.ocrSummary}</div>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = vouchers.filter((x) => x.id !== v.id);
+                          setVouchers(next);
+                          if (draft) updateDraft({ vouchers: next, hasInvoice: next.length > 0 });
+                        }}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                        aria-label="移除凭证"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = vouchers.filter((x) => x.id !== v.id);
-                        setVouchers(next);
-                        if (draft) updateDraft({ vouchers: next, hasInvoice: next.length > 0 });
-                      }}
-                      className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-                      aria-label="移除凭证"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {v.lineItems && v.lineItems.length > 0 && (
+                      <div className="border-t border-slate-200/70 pt-2 space-y-1">
+                        <div className="text-[11px] text-slate-500">
+                          识别商品明细（{v.lineItems.length} 项）：
+                        </div>
+                        <div className="space-y-1">
+                          {v.lineItems.slice(0, 4).map((li, idx) => (
+                            <div
+                              key={`${v.id}-li-${idx}`}
+                              className="flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span className="text-slate-700">
+                                {li.name}
+                                {li.specification ? `（${li.specification}）` : ''}
+                                {li.quantity ? ` ×${li.quantity}` : ''}
+                              </span>
+                              <span className="font-medium text-slate-800 tabular-nums shrink-0">
+                                ¥{li.amount.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {v.riskSignals && v.riskSignals.length > 0 && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 space-y-1">
+                        {v.riskSignals.map((sig, idx) => (
+                          <div
+                            key={`${v.id}-sig-${idx}`}
+                            className={`flex items-start gap-1.5 text-[11px] ${
+                              sig.level === 'high' ? 'text-rose-700' : 'text-amber-800'
+                            }`}
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                            <span>
+                              <strong className="font-medium">[{sig.category}]</strong> {sig.message}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1414,6 +1523,34 @@ export const GuidedClaimPage: React.FC = () => {
               </div>
             </div>
 
+            {/* 多模态票面风险线索提示（仅辅助核验，最终结论仍由上方确定性规则引擎裁决） */}
+            {draft.vouchers.some((v) => v.riskSignals && v.riskSignals.length > 0) && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-2 text-xs">
+                <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+                  <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                  <span>多模态票面风险线索提示（供您与财务复核）</span>
+                </div>
+                <div className="space-y-1.5">
+                  {draft.vouchers.flatMap((v) =>
+                    (v.riskSignals || []).map((sig, idx) => (
+                      <div
+                        key={`${v.id}-s2-sig-${idx}`}
+                        className={`rounded-lg border bg-white px-3 py-2 ${
+                          sig.level === 'high'
+                            ? 'border-rose-200 text-rose-800'
+                            : 'border-amber-200 text-amber-900'
+                        }`}
+                      >
+                        <div className="font-medium">
+                          {v.fileName} · [{sig.category}] {sig.message}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* 路径 B：缺少材料/必选治理项 -> 现场一键补齐，补齐后立刻重算进入正常流程 */}
             {explanation.outcome === 'B_MISSING_MATERIAL' && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
@@ -1431,17 +1568,22 @@ export const GuidedClaimPage: React.FC = () => {
                           ref={step2FileInputRef}
                           type="file"
                           multiple
-                          accept=".pdf,.png,.jpg,.jpeg,.xml,.ofd"
+                          accept=".pdf,.png,.jpg,.jpeg,.webp,.xml,.ofd"
                           className="hidden"
-                          onChange={(e) => handleFilesAdded(e.target.files, 2)}
+                          onChange={(e) => void handleFilesAdded(e.target.files, 2)}
                         />
                         <button
                           type="button"
+                          disabled={isParsingVoucher}
                           onClick={() => step2FileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-medium text-white shadow-xs hover:bg-teal-800"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-medium text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
                         >
-                          <Upload className="h-3.5 w-3.5" />
-                          立即上传电子发票
+                          {isParsingVoucher ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="h-3.5 w-3.5" />
+                          )}
+                          {isParsingVoucher ? '正在识别发票…' : '立即上传电子发票'}
                         </button>
                         <button
                           type="button"

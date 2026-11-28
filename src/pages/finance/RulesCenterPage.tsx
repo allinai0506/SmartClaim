@@ -9,6 +9,7 @@ import {
   FlaskConical,
   GitCompareArrows,
   History,
+  Loader2,
   Lock,
   Plus,
   Power,
@@ -34,6 +35,7 @@ import {
   evaluatePoliciesForContext,
   sortPoliciesByEffectivePriority,
 } from '../../engines/ruleEngine';
+import { AiExecutionSource, parsePolicyDocWithFallback } from '../../services/aiClient';
 import { usePlatform } from '../../store/PlatformContext';
 import {
   ConditionField,
@@ -296,6 +298,23 @@ export const RulesCenterPage: React.FC = () => {
   const [parsedCandidates, setParsedCandidates] = useState<ParsedPolicyImportCandidate[]>(() =>
     parsePolicyDocumentToDrafts(SAMPLE_POLICY_IMPORT_DOCS[0].content, state.policies)
   );
+  const [isParsingPolicy, setIsParsingPolicy] = useState(false);
+  const [policyAiStatus, setPolicyAiStatus] = useState<{
+    source: AiExecutionSource;
+    notice?: string;
+  } | null>(null);
+
+  const handleParsePolicyText = async (rawText: string) => {
+    if (!rawText.trim() || isParsingPolicy) return;
+    setIsParsingPolicy(true);
+    try {
+      const res = await parsePolicyDocWithFallback(rawText, state.policies);
+      setParsedCandidates(res.candidates);
+      setPolicyAiStatus({ source: res.source, notice: res.notice });
+    } finally {
+      setIsParsingPolicy(false);
+    }
+  };
 
   // 规则测试沙箱状态（默认预填“北京 + M1 经理 + 住宿 + 2晚 ¥1,360”，一键验证法人/集团优先级覆盖与草稿隔离）
   const [simLegalEntityId, setSimLegalEntityId] = useState('le-sh');
@@ -790,8 +809,8 @@ export const RulesCenterPage: React.FC = () => {
             </button>
             <button
               onClick={() => {
-                setParsedCandidates(parsePolicyDocumentToDrafts(importRawText, state.policies));
                 setShowImportModal(true);
+                void handleParsePolicyText(importRawText);
               }}
               className="px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap"
             >
@@ -2144,9 +2163,15 @@ export const RulesCenterPage: React.FC = () => {
           >
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-medium text-blue-700">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-teal-800">
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>制度文档结构化导入（本地规则 NLP 抽取 · 非外部大模型 API · 严格进待确认草稿池）</span>
+                  <span>
+                    制度文档结构化导入（
+                    {policyAiStatus?.source === 'live_llm'
+                      ? '实时模型模式'
+                      : '本地规则兜底模式'}
+                    · 严格进待确认草稿池）
+                  </span>
                 </div>
                 <h3 className="text-base font-semibold text-slate-900 mt-0.5">
                   导入企业制度条款文本 → 提取标准/模糊条款/与现行制度冲突 → 财务人工复核后方可发布
@@ -2161,6 +2186,17 @@ export const RulesCenterPage: React.FC = () => {
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {policyAiStatus?.notice && (
+                <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                      policyAiStatus.source === 'live_llm' ? 'bg-teal-600' : 'bg-slate-400'
+                    }`}
+                  />
+                  <span>{policyAiStatus.notice}</span>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-slate-500">预置制度文档样例：</span>
@@ -2168,14 +2204,15 @@ export const RulesCenterPage: React.FC = () => {
                     <button
                       key={doc.id}
                       type="button"
+                      disabled={isParsingPolicy}
                       onClick={() => {
                         setImportDocTitle(doc.title);
                         setImportRawText(doc.content);
-                        setParsedCandidates(parsePolicyDocumentToDrafts(doc.content, state.policies));
+                        void handleParsePolicyText(doc.content);
                       }}
-                      className={`px-2.5 py-1 rounded border text-xs ${
+                      className={`px-2.5 py-1 rounded border text-xs disabled:opacity-50 ${
                         importDocTitle === doc.title
-                          ? 'border-blue-600 bg-blue-50 text-blue-800 font-medium'
+                          ? 'border-teal-600 bg-teal-50 text-teal-800 font-medium'
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -2185,13 +2222,16 @@ export const RulesCenterPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    setParsedCandidates(parsePolicyDocumentToDrafts(importRawText, state.policies))
-                  }
-                  className="px-3 py-1.5 bg-teal-700 text-white font-medium rounded-lg shadow-xs hover:bg-teal-800 transition-colors inline-flex items-center gap-1.5"
+                  disabled={isParsingPolicy || !importRawText.trim()}
+                  onClick={() => void handleParsePolicyText(importRawText)}
+                  className="px-3 py-1.5 bg-teal-700 text-white font-medium rounded-lg shadow-xs hover:bg-teal-800 transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>重新提取与冲突检测</span>
+                  {isParsingPolicy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isParsingPolicy ? '智能提取与冲突检测中…' : '重新提取与冲突检测'}</span>
                 </button>
               </div>
 

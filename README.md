@@ -52,34 +52,41 @@
 | **状态与业务引擎** | React Context + `localStorage` + 纯 TS 业务引擎 | 单一状态树（`PlatformContext.tsx`）+ 4 个确定性/AI 引擎 |
 | **脚本验证** | `tsx` | 运行引擎、治理模式与财务守恒断言脚本 |
 
-### 2. 后端技术栈（当前状态与全栈演进基线）
-> **当前版本说明**：V1.4 原型阶段为**无独立后端服务的纯前端 SPA 架构**（所有规则计算、审批路由、总账凭证与数据持久化均在浏览器本地引擎与 `localStorage` 中闭环运行，尚未创建 `server.ts` 或连接远端数据库）。
+### 2. 后端技术栈（独立 `server.ts` 全栈代理）
+> **架构边界（AI 理解 + 确定性引擎裁决）**：平台采用独立根目录 `server.ts`（Express 4 + 开发态挂载 `vite.middlewares` / 生产态托管 `dist/`），通过 `/api/ai/*` 服务端路由承载真实多模态大模型抽取能力；所有差旅标准、预算控制、7 级规则冲突裁决、审批路径与借贷守恒记账均严格由确定性引擎（`ruleEngine.ts` / `employeeClaimEngine.ts` / `workflowEngine.ts`）执行。
 
-仓库已在 `package.json` 中预置标准 Node.js 全栈后端依赖，后续接入真实持久化、外部税局/银企接口或服务端 AI 代理时，直接按以下技术栈平滑扩展：
-
-| 层级 | 技术选型 | 状态与说明 |
+| 层级 | 技术选型 | 说明 |
 | --- | --- | --- |
-| **服务端运行时** | Node.js 22 + TypeScript（`tsx`） | 已就绪；全栈模式下以独立 `server.ts` 作为入口（`"dev": "tsx server.ts"`） |
-| **Web / API 框架** | Express 4（`express ^4.21.2`） | 已预装依赖；承载 `/api/*` 路由，开发环境挂载 `vite.middlewares` |
-| **环境与密钥管理** | `dotenv ^17.2.3` | 已预装依赖；服务端读取私有密钥（禁止暴露至浏览器端） |
-| **AI 能力 SDK** | `@google/genai ^2.4.0` | 已预装依赖；后续接入真实大模型制度解析/OCR 时走服务端 `/api/*` 代理 |
-| **持久化与认证（演进可选）** | PostgreSQL（Cloud SQL）或 Firebase（Firestore + Auth） | 尚未接入；需跨设备多用户持久化时按需开通 |
+| **服务端运行时** | Node.js 22 + TypeScript（`tsx`） | 独立入口 `server.ts`，开发态 `"dev": "tsx server.ts"`，生产态 `"start": "node server.ts"`，固定端口 `3000` |
+| **Web / API 框架** | Express 4（`express ^4.21.2`） | 提供 `GET /api/health` 与 4 个 `/api/ai/*` 接口，统一返回 `{ source, latencyMs, data, warnings }` |
+| **环境与密钥管理** | `dotenv ^17.2.3` | 仅在服务端读取 `GEMINI_API_KEY` 与可选 `GEMINI_MODEL`，严禁暴露到浏览器端 |
+| **AI 能力 SDK** | `@google/genai` | 服务端多模态与结构化 JSON 输出（意图抽取、发票明细与风险线索 OCR、制度草稿解析、生效制度问答） |
+| **持久化（本地沙箱）** | 浏览器 `localStorage` | 业务台账仍保留在客户端沙箱便于免库演示；需跨设备多用户持久化时可按需接入 PostgreSQL 或 Firestore |
 
 ---
 
 ## 四、快速启动
 
+### 1. 开发模式（Express + Vite Middleware）
 ```bash
 npm install
+# 可选：复制环境变量模板并填入服务端 GEMINI_API_KEY（不填则自动以本地确定性规则引擎兜底运行）
+cp .env.example .env
 npm run dev
 ```
 
-启动后访问 `http://localhost:3000`。支持在登录页选择快捷角色进入，或通过顶栏角色切换条在「员工视角 / 管理者视角 / 财务视角 / 系统管理」之间实时切换。
+### 2. 生产构建与启动
+```bash
+npm run build
+npm run start:prod
+```
+
+启动后访问 `http://localhost:3000`（健康检查：`GET http://localhost:3000/api/health`）。支持在登录页选择快捷角色进入，或通过顶栏角色切换条在「员工视角 / 管理者视角 / 财务视角 / 系统管理」之间实时切换。
 
 ---
 
-## 五、模拟能力边界声明
+## 五、能力边界与降级声明
 
-本应用为用于产品体验验证与客户 POC 演示的**本地原型系统**：
-- 电子发票验真、OCR 识别与查重由本地确定性规则引擎执行，**未直连国家税务总局实网**。
-- 银企直连付款、ERP 总账推送与 HR/OA 同步均为本地沙箱模拟，**不触发真实资金划转或外部生产系统写入**。
+- **双模式优雅降级**：配置服务端 `GEMINI_API_KEY`（可选 `GEMINI_MODEL`，默认 `gemini-4-hydrogen`）后，费用意图解析、多模态发票/PDF 商品级识别、企业制度草稿抽取与制度语义问答自动以**实时模型模式**运行；若未配置密钥、网络超时（>15s）或返回格式校验失败，接口自动返回 `source: "fallback_local"`，前端无缝切换至**本地确定性规则引擎兜底模式**，保障无 Key 演示与 POC 零报错。
+- **AI 严禁越权裁决**：大模型仅负责非结构化信息提取与语义归纳，不直接裁定报销限额、不绕过预算校验、不自动发布制度（制度导入结果强制锁定 `status: "draft"`）。
+- **外部系统沙箱边界**：税务查验（非国税总局实网）、银企直连付款、ERP 总账推送与 HR/OA 同步均为本地沙箱模拟，**不触发真实资金划转或外部生产系统写入**。
