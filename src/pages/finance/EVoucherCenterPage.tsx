@@ -180,7 +180,7 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
             <button
               type="button"
               onClick={() => setOcrModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-teal-700 text-white shadow-xs hover:bg-teal-800 transition-colors whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>单张 OCR 入库 / 测试查重</span>
@@ -240,10 +240,10 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
               key={tab.id}
               type="button"
               onClick={() => setStatusFilter(tab.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
                 statusFilter === tab.id
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
+                  ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
+                  : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
               }`}
             >
               {tab.label}
@@ -434,9 +434,9 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                   <button
                     type="button"
                     onClick={() => setPreviewTab('voucher')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                       previewTab === 'voucher'
-                        ? 'bg-slate-900 text-white'
+                        ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
                         : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -446,9 +446,9 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                   <button
                     type="button"
                     onClick={() => setPreviewTab('xml')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                       previewTab === 'xml'
-                        ? 'bg-slate-900 text-white'
+                        ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
                         : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -516,7 +516,7 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                   </div>
                 </div>
               ) : (
-                <pre className="bg-slate-900 text-emerald-300 p-4 rounded-lg text-[11px] font-mono overflow-x-auto leading-relaxed">
+                <pre className="bg-[#0F2423] text-teal-200 p-4 rounded-xl text-[11px] font-mono overflow-x-auto leading-relaxed">
                   {generateFallbackXml(activeInvoice)}
                 </pre>
               )}
@@ -835,7 +835,7 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                       className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
                         isDupTpl
                           ? 'bg-rose-700 text-white hover:bg-rose-800'
-                          : 'bg-slate-900 text-white hover:bg-slate-800'
+                          : 'bg-teal-700 text-white shadow-xs hover:bg-teal-800 transition-colors'
                       }`}
                     >
                       <CopyCheck className="w-3.5 h-3.5" />

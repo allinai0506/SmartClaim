@@ -3,13 +3,39 @@
 @theme {
   --font-sans: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Scheme B: Modern Emerald-Teal Calm Finance Tokens */
+  --color-brand-primary: #0f766e;
+  --color-brand-primary-hover: #115e59;
+  --color-brand-soft: #f0fdfa;
+  --color-brand-soft-border: #99f6e4;
+  --color-surface-canvas: #f6f8f8;
+  --color-border-hairline: #e2e8e7;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     color: #0f172a;
-    background-color: #f8fafc;
+    background-color: var(--color-surface-canvas);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  [role="button"],
+  a,
+  input,
+  select,
+  textarea {
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
   }
 
   .tabular-nums {

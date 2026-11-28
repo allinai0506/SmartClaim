@@ -271,7 +271,7 @@ export const EmployeeMinimalHome: React.FC = () => {
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
             你好，{currentEmployee.name}
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1.5 text-sm text-slate-500">
             不用背制度，也不用填复杂表单——告诉系统花了什么钱，我们来判断怎么报销。
           </p>
         </div>
@@ -279,7 +279,7 @@ export const EmployeeMinimalHome: React.FC = () => {
           <button
             type="button"
             onClick={() => setActivePage('emp-policy-help')}
-            className="font-medium text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline"
+            className="font-medium text-slate-600 underline-offset-4 hover:text-teal-700 hover:underline transition-colors"
           >
             AI 制度问答
           </button>
@@ -287,7 +287,7 @@ export const EmployeeMinimalHome: React.FC = () => {
           <button
             type="button"
             onClick={() => setEmployeeUiMode('pro')}
-            className="font-medium text-blue-600 underline-offset-4 hover:text-blue-800 hover:underline"
+            className="font-medium text-teal-700 underline-offset-4 hover:text-teal-800 hover:underline transition-colors"
           >
             需要复杂台账？切换专业工作台
           </button>
@@ -307,8 +307,8 @@ export const EmployeeMinimalHome: React.FC = () => {
           setIsDragging(false);
           handleFileChosen(e.dataTransfer.files);
         }}
-        className={`rounded-2xl border bg-white p-6 sm:p-7 shadow-sm transition-colors ${
-          isDragging ? 'border-blue-500 bg-blue-50/40' : 'border-slate-200'
+        className={`rounded-2xl border bg-white p-6 sm:p-7 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-colors ${
+          isDragging ? 'border-teal-500 bg-teal-50/40' : 'border-slate-200/85'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -321,23 +321,23 @@ export const EmployeeMinimalHome: React.FC = () => {
           <button
             type="button"
             onClick={() => startGuidedClaim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800 whitespace-nowrap"
           >
-            开始一笔新报销
-            <ArrowRight className="h-4 w-4" />
+            打开空白报销向导
+            <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 focus-within:border-blue-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15 transition">
+        <div className="mt-5 rounded-xl border border-slate-200/90 bg-slate-50/60 p-4 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/12 transition">
           <textarea
             value={quickText}
             onChange={(e) => setQuickText(e.target.value)}
             rows={2}
             placeholder="例如：上周我去北京拜访客户，自己垫付了180元打车费，已经取得发票，现在想报销。"
-            className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
           />
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3">
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 pt-3.5">
             <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={fileInputRef}
@@ -350,7 +350,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
               >
                 <Upload className="h-3.5 w-3.5 text-slate-500" />
                 上传发票 / 电子凭证
@@ -360,8 +360,8 @@ export const EmployeeMinimalHome: React.FC = () => {
                 onClick={handleSimulatedVoice}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                   isVoiceListening
-                    ? 'border-blue-300 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-teal-300 bg-teal-50 text-teal-800'
+                    : 'border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                 }`}
               >
                 <Mic className="h-3.5 w-3.5" />
@@ -370,7 +370,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={() => startGuidedClaim({ text: '' })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
               >
                 <Receipt className="h-3.5 w-3.5 text-slate-500" />
                 从消费记录导入
@@ -380,7 +380,7 @@ export const EmployeeMinimalHome: React.FC = () => {
             <button
               type="button"
               onClick={handleStartWithText}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-teal-800 whitespace-nowrap"
             >
               帮我检查并报销
               <ArrowRight className="h-3.5 w-3.5" />
@@ -391,7 +391,7 @@ export const EmployeeMinimalHome: React.FC = () => {
         {/* 首次报销引导示例（轻量化、零术语） */}
         <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1 font-medium text-slate-600">
-            <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+            <Sparkles className="h-3.5 w-3.5 text-teal-600" />
             第一次报销？可以直接试试：
           </span>
           {GUIDED_DEMO_SCENARIOS.slice(0, 3).map((preset) => (
@@ -399,7 +399,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               key={preset.id}
               type="button"
               onClick={() => startGuidedClaim({ presetId: preset.id })}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-xs text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+              className="rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1 text-left text-xs text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800"
             >
               {preset.id === 'A'
                 ? '打车 180 元（正常报销）'
@@ -415,10 +415,10 @@ export const EmployeeMinimalHome: React.FC = () => {
       {hasContextStrip && (
         <section
           aria-label="与本次报销相关的个人提醒"
-          className="rounded-xl border border-slate-200 bg-white divide-y sm:divide-y-0 sm:divide-x divide-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center"
+          className="rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.02)] divide-y sm:divide-y-0 sm:divide-x divide-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center"
         >
           {openAdvanceTotal > 0 && (
-            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3 text-xs">
+            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3.5 text-xs">
               <div className="min-w-0">
                 <div className="text-slate-500">未核销个人借款</div>
                 <div className="mt-0.5 text-sm font-semibold text-slate-900 font-mono tabular-nums">
@@ -428,7 +428,7 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={() => startGuidedClaim({ enableAdvanceOffset: true })}
-                className="shrink-0 font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap"
+                className="shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
               >
                 报销时一键冲销 →
               </button>
@@ -436,7 +436,7 @@ export const EmployeeMinimalHome: React.FC = () => {
           )}
 
           {approvedPendingRequests.length > 0 && (
-            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3 text-xs">
+            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3.5 text-xs">
               <div className="min-w-0">
                 <div className="text-slate-500">
                   已批准的事前申请（{approvedPendingRequests.length} 笔可用）
@@ -450,7 +450,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                 onClick={() =>
                   startGuidedClaim({ expenseRequestId: approvedPendingRequests[0].id })
                 }
-                className="shrink-0 font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap"
+                className="shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
               >
                 按此申请报销 →
               </button>
@@ -458,7 +458,7 @@ export const EmployeeMinimalHome: React.FC = () => {
           )}
 
           {govProfile.showAvailableBudgetToEmployee && deptAvailableBudget !== null && (
-            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3 text-xs">
+            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3.5 text-xs">
               <div className="min-w-0">
                 <div className="text-slate-500">
                   部门可用预算余量（{govProfile.shortLabel}）
@@ -520,7 +520,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleActionClick(item)}
-                  className="shrink-0 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                  className="shrink-0 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800"
                 >
                   {item.buttonLabel}
                 </button>
@@ -542,7 +542,7 @@ export const EmployeeMinimalHome: React.FC = () => {
           <button
             type="button"
             onClick={() => setActivePage('emp-expenses')}
-            className="text-xs font-medium text-blue-600 hover:text-blue-700"
+            className="text-xs font-medium text-teal-700 hover:text-teal-800"
           >
             查看全部记录
           </button>
@@ -698,7 +698,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                           <div key={label} className="space-y-1.5">
                             <div
                               className={`h-1.5 rounded-full ${
-                                active ? 'bg-blue-600' : 'bg-slate-200'
+                                active ? 'bg-teal-600' : 'bg-slate-200'
                               }`}
                             />
                             <div
@@ -717,7 +717,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                   {/* 当前处理人、停留原因、下一步 */}
                   <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
                     <div className="flex items-start gap-2.5">
-                      <Clock className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                      <Clock className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
                       <div>
                         <div className="text-xs text-slate-500">当前处理人</div>
                         <div className="font-medium text-slate-900">

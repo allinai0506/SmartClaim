@@ -446,20 +446,28 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const activeGovProfile = getGovernanceProfile(state.enterpriseGovernanceMode);
 
   const SidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-slate-200">
-      <div className="h-14 px-5 flex items-center justify-between border-b border-slate-200 shrink-0">
+    <div className="flex flex-col h-full bg-white border-r border-slate-200/80">
+      <div className="h-[60px] px-5 flex items-center justify-between border-b border-slate-200/80 shrink-0">
         <button
           onClick={() => setActivePage(visibleGroups[0]?.items[0]?.id || 'emp-home')}
-          className="text-left min-w-0"
+          className="flex items-center gap-2.5 text-left min-w-0 group"
         >
-          <div className="text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
-            云枢智费 · EEMP V1.4
+          <span
+            aria-hidden="true"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-xs font-bold text-white shadow-xs transition-colors group-hover:bg-teal-800"
+          >
+            云
+          </span>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold tracking-tight text-slate-900 whitespace-nowrap truncate">
+              云枢智费
+            </div>
+            <div className="text-[11px] text-slate-500 truncate">{state.enterpriseName}</div>
           </div>
-          <div className="text-[11px] text-slate-500 truncate">{state.enterpriseName}</div>
         </button>
         <button
           onClick={() => setMobileOpen(false)}
-          className="lg:hidden p-1 text-slate-400 hover:text-slate-700"
+          className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
           aria-label="关闭侧边栏"
         >
           <X className="w-4 h-4" />
@@ -467,18 +475,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </div>
 
       {state.currentRole === 'employee' && (
-        <div className="px-3 pt-3 pb-1 shrink-0">
+        <div className="px-3.5 pt-3.5 pb-1 shrink-0">
           <div
             role="group"
             aria-label="员工端视图模式"
-            className="grid grid-cols-2 gap-0.5 rounded-md bg-slate-100 p-0.5 border border-slate-200/80"
+            className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100/90 p-1 border border-slate-200/70"
           >
             <button
               type="button"
               onClick={() => setEmployeeUiMode('minimal')}
-              className={`px-2 py-1.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                 state.employeeUiMode === 'minimal'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-teal-800 font-semibold shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -487,9 +495,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <button
               type="button"
               onClick={() => setEmployeeUiMode('pro')}
-              className={`px-2 py-1.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                 state.employeeUiMode === 'pro'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-teal-800 font-semibold shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -499,13 +507,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
       )}
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+      <nav className="flex-1 overflow-y-auto px-3.5 py-4 space-y-5">
         {visibleGroups.map((group) => (
           <div key={`${group.section}-${group.title}`}>
-            <div className="px-2.5 mb-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
+            <div className="px-3 mb-2 text-[11px] font-medium tracking-wide text-slate-400">
               {group.title}
             </div>
-            <ul className="space-y-0.5">
+            <ul className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = state.activePage === item.id;
@@ -516,26 +524,26 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         setActivePage(item.id);
                         setMobileOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
                         isActive
-                          ? 'bg-slate-900 text-white'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                          ? 'bg-teal-50/90 text-teal-800 font-semibold ring-1 ring-inset ring-teal-200/70'
+                          : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
                         <Icon
                           className={`w-4 h-4 shrink-0 ${
-                            isActive ? 'text-white' : 'text-slate-400'
+                            isActive ? 'text-teal-700' : 'text-slate-400'
                           }`}
                         />
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badgeCount !== undefined && item.badgeCount > 0 && (
                         <span
-                          className={`font-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded ${
+                          className={`font-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-md ${
                             isActive
-                              ? 'bg-white/20 text-white'
-                              : 'bg-slate-100 text-slate-700'
+                              ? 'bg-teal-100 text-teal-800 font-semibold'
+                              : 'bg-slate-100 text-slate-600'
                           }`}
                         >
                           {item.badgeCount}
@@ -586,26 +594,26 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex bg-[#F6F8F8] text-slate-900">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="w-64 h-full">{SidebarContent}</div>
-          <div className="flex-1 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
+          <div className="flex-1 bg-slate-900/35 backdrop-blur-[1px]" onClick={() => setMobileOpen(false)} />
         </div>
       )}
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-[60px] bg-white/95 backdrop-blur-xs border-b border-slate-200/80 px-5 lg:px-7 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
               aria-label="打开菜单"
             >
               <Menu className="w-5 h-5" />
@@ -617,11 +625,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {/* Global Search Trigger */}
             <button
               onClick={() => setSearchOpen(true)}
-              className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-500 bg-slate-50/90 border border-slate-200/90 rounded-lg hover:bg-slate-100 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
             >
               <Search className="w-3.5 h-3.5 text-slate-400" />
               <span className="hidden xl:inline">搜索单号、发票、规则...</span>
@@ -629,17 +637,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             {/* Enterprise Governance Mode Quick Switcher (民企敏捷 / 国企强控 / 外企合规) */}
             <div
-              className="flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-md shrink-0"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-teal-50/60 border border-teal-200/80 rounded-lg shrink-0 hover:border-teal-300 transition-colors"
               title={`当前企业治理模式：${activeGovProfile.name} — ${activeGovProfile.tagline}`}
             >
-              <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <Building2 className="w-3.5 h-3.5 text-teal-700 shrink-0" />
               <select
                 value={state.enterpriseGovernanceMode}
                 onChange={(e) =>
                   setEnterpriseGovernanceMode(e.target.value as EnterpriseGovernanceMode)
                 }
                 aria-label="切换企业治理模式"
-                className="bg-transparent text-xs font-medium text-slate-800 outline-none cursor-pointer whitespace-nowrap"
+                className="bg-transparent text-xs font-medium text-teal-900 outline-none cursor-pointer whitespace-nowrap"
               >
                 {GOVERNANCE_MODE_LIST.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -650,17 +658,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
 
             {/* Role Switcher Segmented Bar */}
-            <div className="hidden sm:flex items-center p-0.5 bg-slate-100 rounded-md border border-slate-200/80 shrink-0">
+            <div className="hidden sm:flex items-center p-1 bg-slate-100/90 rounded-lg border border-slate-200/70 shrink-0">
               {ROLE_OPTIONS.map((opt) => {
                 const active = state.currentRole === opt.role;
                 return (
                   <button
                     key={opt.role}
                     onClick={() => switchRole(opt.role)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 py-1 text-xs rounded-md transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-teal-800 font-semibold shadow-xs'
+                        : 'font-medium text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {opt.label}
@@ -756,26 +764,26 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
         {/* 客户演示场景 / POC 激活时的单行紧凑上下文提示条 */}
         {(activeScenario || state.activePocProfileId) && (
-          <div className="bg-slate-900 text-white px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="bg-teal-50/90 border-b border-teal-200/80 text-teal-950 px-5 lg:px-7 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               {activeScenario ? (
                 <>
-                  <span className="font-mono font-semibold text-blue-300 shrink-0">
+                  <span className="font-mono font-semibold text-teal-800 shrink-0">
                     {activeScenario.code}
                   </span>
-                  <span className="font-medium truncate">{activeScenario.title}</span>
-                  <span className="text-slate-400 hidden md:inline">·</span>
-                  <span className="text-slate-300 truncate hidden md:inline">
+                  <span className="font-semibold text-slate-900 truncate">{activeScenario.title}</span>
+                  <span className="text-teal-300 hidden md:inline">·</span>
+                  <span className="text-teal-900/80 truncate hidden md:inline">
                     {activeScenario.focusSummary(state)}
                   </span>
-                  <span className="font-mono text-emerald-300 shrink-0">
+                  <span className="font-mono font-semibold text-teal-700 shrink-0 tabular-nums">
                     ({activeScenario.steps.filter((st) => st.isDone(state)).length}/{activeScenario.steps.length})
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="font-semibold text-emerald-300 shrink-0">POC 定制环境</span>
-                  <span className="truncate">{state.enterpriseName}（所有组织、规则、预算实时生效）</span>
+                  <span className="font-semibold text-teal-800 shrink-0">POC 定制环境</span>
+                  <span className="truncate text-teal-900/80">{state.enterpriseName}（所有组织、规则、预算实时生效）</span>
                 </>
               )}
             </div>
@@ -785,7 +793,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <button
                     type="button"
                     onClick={() => openTraceModal(activeScenario.focusEventId)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-teal-200 hover:border-teal-300 hover:bg-teal-50 text-teal-800 font-medium whitespace-nowrap transition-colors"
                   >
                     <GitBranch className="w-3 h-3" />
                     <span>全链路追溯</span>
@@ -793,7 +801,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <button
                     type="button"
                     onClick={resetActiveScenario}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-amber-200 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium whitespace-nowrap transition-colors"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>重置场景</span>
@@ -806,7 +814,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   switchRole('admin', true);
                   setActivePage(activeScenario ? 'sys-demo-center' : 'sys-poc-config');
                 }}
-                className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium whitespace-nowrap"
+                className="px-3 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-medium whitespace-nowrap shadow-xs transition-colors"
               >
                 {activeScenario ? '返回演示中心' : '返回 POC 配置'}
               </button>
@@ -815,7 +823,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         )}
 
         {/* Page Viewport */}
-        <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
+        <main className="flex-1 p-5 lg:p-7 max-w-[1440px] w-full mx-auto">{children}</main>
       </div>
 
       {/* Global Search Modal */}
@@ -873,7 +881,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-xs text-slate-500">
-                        <span className="font-medium text-blue-700">{res.type}</span>
+                        <span className="font-medium text-teal-700">{res.type}</span>
                         <span>·</span>
                         <span className="font-mono">{res.code}</span>
                       </div>

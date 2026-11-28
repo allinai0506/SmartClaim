@@ -944,7 +944,7 @@ export const PocConfigWizardPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleImportJson}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded bg-slate-900 text-white hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-teal-700 text-white shadow-xs hover:bg-teal-800 transition-colors"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     解析并导入草稿

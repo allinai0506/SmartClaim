@@ -107,7 +107,7 @@ export const BudgetManagementPage: React.FC<{ managerScope?: boolean }> = ({ man
           !managerScope && (
             <button
               onClick={() => setCreateOpen(true)}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>新建预算编制</span>
@@ -670,7 +670,7 @@ export const AccountingPage: React.FC = () => {
         actions={
           <button
             onClick={() => setActivePage('fin-payments')}
-            className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md inline-flex items-center gap-1.5"
+            className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5"
           >
             <span>前往付款管理</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -1116,7 +1116,7 @@ export const PaymentsPage: React.FC = () => {
           <button
             disabled={pendingEmpCnt === 0}
             onClick={batchPayPending}
-            className="px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white rounded-md inline-flex items-center gap-1.5"
+            className="px-4 py-2 text-xs font-medium bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 text-white rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />
             <span>批量发起员工待付款 ({pendingEmpCnt})</span>

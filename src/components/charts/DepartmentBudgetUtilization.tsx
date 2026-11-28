@@ -114,7 +114,7 @@ const UtilizationTooltip: React.FC<{
         </div>
         <div className="flex items-center justify-between gap-4">
           <span className="font-sans text-slate-500 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-xs bg-slate-900 inline-block" />
+            <span className="w-2 h-2 rounded-xs bg-teal-700 inline-block" />
             已核销支出
           </span>
           <span className="text-slate-800">
@@ -315,7 +315,7 @@ export const DepartmentBudgetUtilization: React.FC<DepartmentBudgetUtilizationPr
       <div className="px-5 pt-4 pb-1 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
         <div className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs bg-slate-900 inline-block" />
+            <span className="w-2.5 h-2.5 rounded-xs bg-teal-700 inline-block" />
             <span>已核销占比</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -401,7 +401,7 @@ export const DepartmentBudgetUtilization: React.FC<DepartmentBudgetUtilizationPr
                   {rows.map((row) => (
                     <Cell
                       key={`used-${row.id}`}
-                      fill={row.status === 'critical' ? '#be123c' : '#0f172a'}
+                      fill={row.status === 'critical' ? '#be123c' : '#0f766e'}
                     />
                   ))}
                 </Bar>

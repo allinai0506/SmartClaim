@@ -74,7 +74,7 @@ export const BudgetProgressBar: React.FC<BudgetProgressBarProps> = ({
       text: '接近阈值',
       textClass: 'text-amber-700',
       pctClass: 'text-amber-700',
-      usedFill: '#0f172a',
+      usedFill: '#0f766e',
       reservedFill: '#d97706',
       Icon: AlertTriangle,
     },
@@ -82,7 +82,7 @@ export const BudgetProgressBar: React.FC<BudgetProgressBarProps> = ({
       text: '健康运行',
       textClass: 'text-emerald-700',
       pctClass: 'text-slate-900',
-      usedFill: '#0f172a',
+      usedFill: '#0f766e',
       reservedFill: '#2563eb',
       Icon: CheckCircle2,
     },
@@ -191,7 +191,7 @@ export const BudgetProgressBar: React.FC<BudgetProgressBarProps> = ({
             <span className="inline-flex items-center gap-1">
               <span
                 className={`w-2 h-2 rounded-xs inline-block ${
-                  status === 'critical' || status === 'over' ? 'bg-rose-700' : 'bg-slate-900'
+                  status === 'critical' || status === 'over' ? 'bg-rose-700' : 'bg-teal-700'
                 }`}
               />
               <span className="font-sans">已核销</span>

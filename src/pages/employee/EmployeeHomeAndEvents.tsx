@@ -53,7 +53,7 @@ export const EmployeeHomePage: React.FC = () => {
             </button>
             <button
               onClick={() => setActivePage('emp-ai')}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>AI 发起出差/费用申请</span>
@@ -311,7 +311,7 @@ export const BusinessEventsPage: React.FC = () => {
         actions={
           <button
             onClick={() => setActivePage('emp-ai')}
-            className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md inline-flex items-center gap-1.5"
+            className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>发起新业务事件</span>
@@ -402,7 +402,7 @@ export const BusinessEventsPage: React.FC = () => {
                 {linkedReq && linkedReq.status === 'approved' && !activeEvent.hasGeneratedExpenses && (
                   <button
                     onClick={() => simulateTripExpenses(linkedReq.id)}
-                    className="px-3.5 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-md inline-flex items-center gap-1.5"
+                    className="px-3.5 py-2 text-xs font-medium bg-teal-700 hover:bg-teal-800 text-white rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5"
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>模拟完成出差并同步行程消费（机票/酒店/打车/餐饮/招待）</span>
@@ -582,7 +582,7 @@ export const EmployeeTodosPage: React.FC = () => {
                 </div>
                 <button
                   onClick={() => setActivePage('emp-reimbursements')}
-                  className="px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+                  className="px-3 py-1.5 text-xs font-medium bg-teal-700 text-white rounded-lg shadow-xs hover:bg-teal-800 transition-colors whitespace-nowrap"
                 >
                   进入检查与提交
                 </button>

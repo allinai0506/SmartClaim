@@ -526,14 +526,14 @@ export const GuidedClaimPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActivePage('emp-home')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-teal-800"
             >
               返回首页查看进度
             </button>
             <button
               type="button"
               onClick={handleResetNew}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
             >
               再报一笔
             </button>
@@ -556,7 +556,7 @@ export const GuidedClaimPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setActivePage('emp-home')}
-          className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+          className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-teal-700 transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           返回首页
@@ -564,7 +564,7 @@ export const GuidedClaimPage: React.FC = () => {
       </div>
 
       {/* 极简 3 步导航条 */}
-      <ol className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+      <ol className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200/85 bg-white p-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         {[
           { num: 1 as StepId, label: '告诉系统发生了什么' },
           { num: 2 as StepId, label: '制度检查与建议' },
@@ -577,7 +577,7 @@ export const GuidedClaimPage: React.FC = () => {
               key={s.num}
               className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium transition ${
                 isCurrent
-                  ? 'bg-blue-50 text-blue-700'
+                  ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200/70'
                   : isDone
                   ? 'text-emerald-700'
                   : 'text-slate-400'
@@ -587,8 +587,8 @@ export const GuidedClaimPage: React.FC = () => {
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
               ) : (
                 <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${
-                    isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500'
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
+                    isCurrent ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-500'
                   }`}
                 >
                   {s.num}
@@ -615,8 +615,8 @@ export const GuidedClaimPage: React.FC = () => {
               setIsDragging(false);
               handleFilesAdded(e.dataTransfer.files, 1);
             }}
-            className={`rounded-2xl border bg-white p-6 shadow-sm transition ${
-              isDragging ? 'border-blue-500 bg-blue-50/40' : 'border-slate-200'
+            className={`rounded-2xl border bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition ${
+              isDragging ? 'border-teal-500 bg-teal-50/40' : 'border-slate-200/85'
             }`}
           >
             <label htmlFor="guided-expense-input" className="block text-sm font-medium text-slate-900">
@@ -632,10 +632,10 @@ export const GuidedClaimPage: React.FC = () => {
               onChange={(e) => setRawInput(e.target.value)}
               rows={3}
               placeholder="例如：上周我去北京拜访客户，自己垫付了180元打车费，已经取得发票，现在想报销。"
-              className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+              className="mt-3 w-full rounded-xl border border-slate-200/90 bg-slate-50/60 p-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/12"
             />
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   ref={fileInputRef}
@@ -648,7 +648,7 @@ export const GuidedClaimPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                 >
                   <Upload className="h-3.5 w-3.5 text-slate-500" />
                   上传发票/PDF/图片
@@ -658,8 +658,8 @@ export const GuidedClaimPage: React.FC = () => {
                   onClick={handleVoiceSimulate}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                     isListening
-                      ? 'border-blue-300 bg-blue-50 text-blue-700'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'border-teal-300 bg-teal-50 text-teal-800'
+                      : 'border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                   }`}
                 >
                   <Mic className="h-3.5 w-3.5" />
@@ -668,7 +668,7 @@ export const GuidedClaimPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowSpendImport((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                 >
                   <Receipt className="h-3.5 w-3.5 text-slate-500" />
                   导入消费记录 ({importableTransactions.length})
@@ -679,7 +679,7 @@ export const GuidedClaimPage: React.FC = () => {
                 type="button"
                 onClick={() => runParse()}
                 disabled={!rawInput.trim() && vouchers.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 识别信息
@@ -1331,7 +1331,7 @@ export const GuidedClaimPage: React.FC = () => {
                   type="button"
                   onClick={handleGoStep2}
                   disabled={draft.minimalQuestions.length > 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   下一步：帮我检查能不能报销
                   <ArrowRight className="h-4 w-4" />
@@ -1438,7 +1438,7 @@ export const GuidedClaimPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => step2FileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-medium text-white shadow-xs hover:bg-teal-800"
                         >
                           <Upload className="h-3.5 w-3.5" />
                           立即上传电子发票
@@ -1662,7 +1662,7 @@ export const GuidedClaimPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActivePage('emp-expenses')}
-                  className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
+                  className="rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-medium text-white shadow-xs hover:bg-teal-800"
                 >
                   去“我的费用”查看公司卡记录
                 </button>
@@ -1699,7 +1699,7 @@ export const GuidedClaimPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 <ArrowLeft className="h-4 w-4" />
                 返回修改信息
@@ -1712,7 +1712,7 @@ export const GuidedClaimPage: React.FC = () => {
                   disabled={
                     explanation.requiresExceptionReason && !draft.exceptionReason.trim()
                   }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {explanation.requiresExceptionReason
                     ? '下一步：核对并提交例外审批'
@@ -1821,7 +1821,7 @@ export const GuidedClaimPage: React.FC = () => {
               <div>
                 <dt className="font-semibold text-slate-900">5. 本次报销总额</dt>
                 {draft.enableAdvanceOffset && (draft.advanceOffsetAmount || 0) > 0 && (
-                  <div className="text-xs text-blue-700 font-mono tabular-nums mt-0.5">
+                  <div className="text-xs text-teal-700 font-mono tabular-nums mt-0.5">
                     冲销借款 ¥{(draft.advanceOffsetAmount || 0).toLocaleString()} · 预计实付净额 ¥
                     {Math.max(
                       0,
@@ -1830,7 +1830,7 @@ export const GuidedClaimPage: React.FC = () => {
                   </div>
                 )}
               </div>
-              <dd className="text-xl font-bold text-blue-700 tabular-nums">
+              <dd className="text-xl font-bold text-teal-800 tabular-nums">
                 ¥{draft.amount.toLocaleString()}
               </dd>
             </div>
@@ -1854,7 +1854,7 @@ export const GuidedClaimPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <ArrowLeft className="h-4 w-4" />
               返回上一步
@@ -1862,7 +1862,7 @@ export const GuidedClaimPage: React.FC = () => {
             <button
               type="button"
               onClick={handleConfirmSubmit}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-6 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-teal-800"
             >
               <CheckCircle2 className="h-4 w-4" />
               确认提交报销

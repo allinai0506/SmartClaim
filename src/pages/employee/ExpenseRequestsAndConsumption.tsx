@@ -252,7 +252,7 @@ export const ExpenseRequestsPage: React.FC = () => {
             </button>
             <button
               onClick={() => handleOpenCreateModal('travel')}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-1.5 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>新建差旅申请</span>
@@ -359,7 +359,7 @@ export const ExpenseRequestsPage: React.FC = () => {
                 {activeReq.status === 'approved' && !event?.hasGeneratedExpenses && (
                   <button
                     onClick={() => simulateTripExpenses(activeReq.id)}
-                    className="px-3.5 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-md inline-flex items-center gap-1.5"
+                    className="px-3.5 py-1.5 text-xs font-medium bg-teal-700 hover:bg-teal-800 text-white rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5"
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>模拟完成出差并自动生成消费与发票（机票/酒店/交通/餐饮/招待）</span>
@@ -611,10 +611,10 @@ export const ExpenseRequestsPage: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setCreateMode(tab.id)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                     createMode === tab.id
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+                      ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
                   }`}
                 >
                   {tab.label}
@@ -625,7 +625,7 @@ export const ExpenseRequestsPage: React.FC = () => {
             {createMode === 'travel' && inlinePlan && (
               <>
                 <div className="p-5 bg-slate-50/70 space-y-2">
-                  <div className="text-xs font-medium text-blue-800 flex items-center gap-1.5">
+                  <div className="text-xs font-medium text-teal-800 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>一句话智能识别填充（可修改后点击识别）</span>
                   </div>
@@ -633,11 +633,11 @@ export const ExpenseRequestsPage: React.FC = () => {
                     <input
                       value={smartPrompt}
                       onChange={(e) => setSmartPrompt(e.target.value)}
-                      className="flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
+                      className="flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:border-teal-600 focus:outline-none"
                     />
                     <button
                       onClick={handleInlineSmartFill}
-                      className="px-3.5 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-md whitespace-nowrap"
+                      className="px-3.5 py-2 text-xs font-medium bg-teal-700 hover:bg-teal-800 text-white rounded-lg shadow-xs transition-colors whitespace-nowrap"
                     >
                       智能填表
                     </button>
@@ -1159,7 +1159,7 @@ export const MyTransactionsPage: React.FC = () => {
           <>
             <button
               onClick={() => setOcrModalOpen(true)}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>模拟 OCR 上传 / 导入电子发票</span>

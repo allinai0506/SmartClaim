@@ -800,7 +800,7 @@ export const RulesCenterPage: React.FC = () => {
             </button>
             <button
               onClick={handleCreateNew}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>新建费用规则</span>
@@ -900,9 +900,9 @@ export const RulesCenterPage: React.FC = () => {
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           onClick={() => setFilterType('all')}
-          className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
             filterType === 'all'
-              ? 'bg-slate-900 text-white'
+              ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
               : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
           }`}
         >
@@ -912,9 +912,9 @@ export const RulesCenterPage: React.FC = () => {
           <button
             key={pt}
             onClick={() => setFilterType(pt)}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
               filterType === pt
-                ? 'bg-slate-900 text-white'
+                ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
@@ -1289,7 +1289,7 @@ export const RulesCenterPage: React.FC = () => {
                                 onClick={() => handleToggleMultiSelectValue(idx, opt.value)}
                                 className={`px-2 py-1 text-[11px] rounded border transition-colors whitespace-nowrap ${
                                   checked
-                                    ? 'bg-slate-900 text-white border-slate-900 font-medium'
+                                    ? 'bg-teal-50 text-teal-800 border-teal-300 font-semibold'
                                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                                 }`}
                               >
@@ -2121,7 +2121,7 @@ export const RulesCenterPage: React.FC = () => {
                       setChangeSummary(`从制度模板「${tpl.categoryLabel}」复制新建（草稿态，请测试后发布）`);
                       setShowTemplatesModal(false);
                     }}
-                    className="px-3.5 py-2 text-xs font-medium bg-slate-900 text-white hover:bg-slate-800 rounded-md whitespace-nowrap shrink-0"
+                    className="px-3.5 py-2 text-xs font-medium bg-teal-700 text-white hover:bg-teal-800 rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0"
                   >
                     复制模板到编辑器
                   </button>
@@ -2188,7 +2188,7 @@ export const RulesCenterPage: React.FC = () => {
                   onClick={() =>
                     setParsedCandidates(parsePolicyDocumentToDrafts(importRawText, state.policies))
                   }
-                  className="px-3 py-1.5 bg-slate-900 text-white font-medium rounded-md hover:bg-slate-800 inline-flex items-center gap-1.5"
+                  className="px-3 py-1.5 bg-teal-700 text-white font-medium rounded-lg shadow-xs hover:bg-teal-800 transition-colors inline-flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>重新提取与冲突检测</span>
@@ -2434,7 +2434,7 @@ export const ExpenseStandardsPage: React.FC = () => {
         actions={
           <button
             onClick={() => setActivePage('fin-rules')}
-            className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap"
+            className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors whitespace-nowrap"
           >
             前往规则中心管理全部制度
           </button>

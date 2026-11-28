@@ -90,7 +90,7 @@ export const EmployeeAdvancesPage: React.FC = () => {
             </button>
             <button
               onClick={() => setShowModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-teal-700 text-white shadow-xs hover:bg-teal-800 transition-colors whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>申请备用金 / 预付款</span>
@@ -170,8 +170,8 @@ export const EmployeeAdvancesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setScopeFilter('mine')}
-              className={`px-2.5 py-1 rounded font-medium ${
-                scopeFilter === 'mine' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              className={`px-2.5 py-1 rounded-md transition-colors ${
+                scopeFilter === 'mine' ? 'bg-white text-teal-800 font-semibold shadow-xs' : 'font-medium text-slate-600 hover:text-slate-900'
               }`}
             >
               仅看本人
@@ -179,8 +179,8 @@ export const EmployeeAdvancesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setScopeFilter('all')}
-              className={`px-2.5 py-1 rounded font-medium ${
-                scopeFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              className={`px-2.5 py-1 rounded-md transition-colors ${
+                scopeFilter === 'all' ? 'bg-white text-teal-800 font-semibold shadow-xs' : 'font-medium text-slate-600 hover:text-slate-900'
               }`}
             >
               全公司台账 ({state.employeeAdvances.length})
@@ -428,7 +428,7 @@ export const EmployeeAdvancesPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 text-xs font-medium rounded-md bg-slate-900 text-white hover:bg-slate-800"
+                  className="px-4 py-1.5 text-xs font-medium rounded-lg bg-teal-700 text-white shadow-xs hover:bg-teal-800 transition-colors"
                 >
                   确认提交并计入借款余额
                 </button>

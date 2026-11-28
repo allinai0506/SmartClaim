@@ -407,10 +407,10 @@ export const FinanceAuditPage: React.FC = () => {
               <button
                 key={tab.id}
                 onClick={() => setFilterTab(tab.id)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
                   filterTab === tab.id
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-50 border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                 }`}
               >
                 {tab.label}
@@ -1233,7 +1233,7 @@ export const FinanceAuditPage: React.FC = () => {
                 )}
                 <button
                   onClick={() => setInspectInvoiceId(null)}
-                  className="px-3.5 py-1.5 bg-slate-900 text-white rounded-md font-medium"
+                  className="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg shadow-xs font-medium transition-colors"
                 >
                   关闭查验
                 </button>
@@ -1273,7 +1273,7 @@ export const FinanceWorkbenchPage: React.FC = () => {
             </button>
             <button
               onClick={() => setActivePage('fin-audit')}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap"
+              className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors whitespace-nowrap"
             >
               进入费用审核 ({pendingAudit.length})
             </button>

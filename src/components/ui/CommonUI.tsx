@@ -48,8 +48,8 @@ export const SectionCard: React.FC<{
   noPadding?: boolean;
   children: React.ReactNode;
 }> = ({ title, subtitle, extra, noPadding, children }) => (
-  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-    <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+  <div className="bg-white border border-slate-200/85 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+    <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
         {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
@@ -66,7 +66,7 @@ export const StatusLabel: React.FC<{
 }> = ({ label, tone }) => {
   const styles = {
     neutral: 'text-slate-600',
-    info: 'text-blue-700',
+    info: 'text-teal-700',
     success: 'text-emerald-700',
     warning: 'text-amber-700',
     danger: 'text-rose-700',
@@ -95,9 +95,9 @@ export const PageHeader: React.FC<{
   subtitle: string;
   actions?: React.ReactNode;
 }> = ({ title, subtitle, actions }) => (
-  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200">
+  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200/80">
     <div className="min-w-0">
-      <h1 className="text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
+      <h1 className="text-[22px] font-semibold tracking-tight text-slate-900">{title}</h1>
       <p className="text-sm text-slate-500 mt-1">{subtitle}</p>
     </div>
     {actions && <div className="flex items-center gap-2.5 shrink-0">{actions}</div>}
@@ -112,9 +112,9 @@ export const MetricStrip: React.FC<{
     tone?: 'default' | 'danger' | 'warning' | 'success';
   }[];
 }> = ({ items }) => (
-  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-slate-200/80 border border-slate-200/85 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.02)] overflow-hidden">
     {items.map((item, idx) => (
-      <div key={idx} className="bg-white px-4 py-3.5">
+      <div key={idx} className="bg-white px-4 py-4">
         <div className="text-xs text-slate-500 truncate">{item.label}</div>
         <div
           className={`mt-1.5 text-xl font-semibold font-mono tabular-nums ${
@@ -157,7 +157,7 @@ export const ToastContainer: React.FC = () => {
             ? 'text-rose-600'
             : t.tone === 'warning'
             ? 'text-amber-600'
-            : 'text-blue-600';
+            : 'text-teal-700';
 
         const Icon =
           t.tone === 'success'
@@ -784,7 +784,7 @@ export const ObjectTraceDrawer: React.FC = () => {
       <div className="w-full max-w-2xl bg-white h-full border-l border-slate-200 flex flex-col shadow-2xl">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs text-blue-700 font-medium">
+            <div className="flex items-center gap-2 text-xs text-teal-700 font-medium">
               <GitBranch className="w-3.5 h-3.5" />
               <span>端到端业务对象全链路追溯</span>
             </div>
@@ -792,7 +792,7 @@ export const ObjectTraceDrawer: React.FC = () => {
           </div>
           <button
             onClick={closeTraceModal}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100"
+            className="p-2 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100"
             aria-label="关闭追溯抽屉"
           >
             <X className="w-5 h-5" />
@@ -801,11 +801,11 @@ export const ObjectTraceDrawer: React.FC = () => {
 
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
           {/* 顶部金额与预算守恒对账条（按支出模式动态切换，覆盖全部关联预算占用） */}
-          <div className="border border-slate-200 rounded-lg bg-slate-50/70 divide-y divide-slate-200">
+          <div className="border border-slate-200/90 rounded-xl bg-slate-50/70 divide-y divide-slate-200 overflow-hidden">
             <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-slate-900">金额与预算守恒对账条</span>
-                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-medium">
+                <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200/80 text-[10px] font-medium">
                   {modeBadgeLabel[traceDisplayMode]}
                 </span>
               </div>
@@ -1198,7 +1198,7 @@ export const ObjectTraceDrawer: React.FC = () => {
           </span>
           <button
             onClick={closeTraceModal}
-            className="px-4 py-1.5 bg-slate-900 text-white font-medium rounded-md hover:bg-slate-800"
+            className="px-4 py-1.5 bg-teal-700 text-white font-medium rounded-lg shadow-xs hover:bg-teal-800 transition-colors"
           >
             关闭视图
           </button>

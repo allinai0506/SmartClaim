@@ -173,7 +173,7 @@ export const AIExpenseAssistantPage: React.FC = () => {
           />
           <button
             onClick={() => handleAnalyze()}
-            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 self-stretch sm:self-auto"
+            className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium rounded-lg shadow-xs transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 self-stretch sm:self-auto"
           >
             <Sparkles className="w-4 h-4" />
             <span>智能识别并生成申请</span>

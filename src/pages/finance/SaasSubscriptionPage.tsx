@@ -353,10 +353,10 @@ export const SaasSubscriptionPage: React.FC = () => {
               <button
                 key={id}
                 onClick={() => setFilter(id)}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   filter === id
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 {label}

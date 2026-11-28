@@ -919,7 +919,7 @@ export const ExecutiveAnalyticsPage: React.FC<{
             </div>
             <button
               onClick={() => setActivePage('mgr-approvals')}
-              className="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap"
+              className="px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-xs transition-colors whitespace-nowrap"
             >
               待审批 ({state.approvals.filter((a) => a.status === 'pending').length})
             </button>

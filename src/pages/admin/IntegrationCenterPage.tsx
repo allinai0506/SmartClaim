@@ -217,7 +217,7 @@ export const IntegrationCenterPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => triggerIntegrationSync(selected.id, false)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-teal-700 text-white shadow-xs hover:bg-teal-800 transition-colors whitespace-nowrap"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{selected.status === 'failed_sim' || selected.status === 'warning_sim' ? '重试同步（恢复正常）' : '立即执行模拟同步'}</span>

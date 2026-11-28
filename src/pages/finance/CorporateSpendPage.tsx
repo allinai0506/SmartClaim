@@ -323,10 +323,10 @@ export const CorporateSpendPage: React.FC = () => {
                     <button
                       key={f}
                       onClick={() => setMatchFilter(f)}
-                      className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                         matchFilter === f
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          ? 'bg-teal-50 text-teal-800 border border-teal-300 font-semibold'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
                       }`}
                     >
                       {label} ({count})
@@ -666,7 +666,7 @@ export const CorporateSpendPage: React.FC = () => {
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900 text-white">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-50 text-teal-700 border border-teal-200/80">
                         <CreditCard className="h-5 w-5" />
                       </div>
                       <div>
@@ -791,9 +791,9 @@ export const CorporateSpendPage: React.FC = () => {
                       setSimInstrumentId(inst.id);
                       setSimModalOpen(true);
                     }}
-                    className={`rounded-md px-2.5 py-1 font-medium ${
+                    className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
                       inst.status === 'active'
-                        ? 'bg-slate-900 text-white hover:bg-slate-800'
+                        ? 'bg-teal-700 text-white shadow-xs hover:bg-teal-800'
                         : 'cursor-not-allowed bg-slate-100 text-slate-400'
                     }`}
                   >

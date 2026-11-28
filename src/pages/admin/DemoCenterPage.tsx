@@ -360,10 +360,10 @@ export const DemoCenterPage: React.FC = () => {
                   )}
                   <button
                     onClick={() => handleLoadAndGo(sc.id, true)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                       isActive
                         ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        : 'bg-slate-900 text-white hover:bg-slate-800'
+                        : 'bg-teal-700 text-white shadow-xs hover:bg-teal-800'
                     }`}
                   >
                     {isActive ? <RotateCcw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
