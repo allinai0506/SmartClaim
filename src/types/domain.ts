@@ -2,6 +2,10 @@ export type UserRole = 'employee' | 'finance' | 'manager' | 'admin';
 
 export type NavSection = 'employee' | 'finance' | 'manager' | 'admin';
 
+export type EnterpriseGovernanceMode = 'agile_private' | 'strict_soe' | 'global_mnc';
+
+export type EmployeeUiMode = 'minimal' | 'pro';
+
 export type PageId =
   // A. 员工工作台
   | 'emp-home'
@@ -286,6 +290,7 @@ export interface ExpenseItem {
   guestNames?: string; // 招待人员
   guestCount?: number;
   businessEvidence?: string; // 业务真实性证据（会议纪要、签到表、合同号等）
+  foreignComplianceDeclaration?: boolean; // 外企合规模式反商业贿赂/FCPA声明确认
   subscriptionMeta?: {
     softwareName: string;
     vendorName: string;
@@ -1122,6 +1127,7 @@ export interface IntegrationConnector {
 export interface PocConfig {
   id: string;
   templateType: 'sme_tech' | 'multi_entity_group' | 'project_service' | 'custom';
+  governanceMode?: EnterpriseGovernanceMode;
   enterpriseName: string;
   industry: string;
   description: string;
@@ -1211,6 +1217,8 @@ export interface RuleEscalationTicket {
 
 export interface PlatformState {
   enterpriseName: string;
+  enterpriseGovernanceMode: EnterpriseGovernanceMode;
+  employeeUiMode: EmployeeUiMode;
   activeDemoScenarioId: DemoScenarioId | null;
   activePocProfileId: string | null;
   pocApprovalConfig?: PocConfig['approvalRules'];

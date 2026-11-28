@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { formatCNY, PageHeader, StatusLabel } from '../../components/ui/CommonUI';
 import { INITIAL_CATEGORIES } from '../../data/masterData';
+import { GOVERNANCE_MODE_LIST, getGovernanceProfile } from '../../data/governanceModes';
 import { POC_PRESET_TEMPLATES } from '../../data/pocTemplates';
 import { usePlatform } from '../../store/PlatformContext';
 import { PocConfig } from '../../types/domain';
@@ -23,7 +24,14 @@ function clonePoc(tpl: PocConfig): PocConfig {
 }
 
 export const PocConfigWizardPage: React.FC = () => {
-  const { state, activePocConfig, applyPocConfig, resetDemoData, pushToast } = usePlatform();
+  const {
+    state,
+    activePocConfig,
+    applyPocConfig,
+    setEnterpriseGovernanceMode,
+    resetDemoData,
+    pushToast,
+  } = usePlatform();
 
   const [draft, setDraft] = useState<PocConfig>(() =>
     clonePoc(activePocConfig || POC_PRESET_TEMPLATES[0])
@@ -153,10 +161,14 @@ export const PocConfigWizardPage: React.FC = () => {
 
       {/* 当前激活状态条 */}
       <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
           <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
           <span className="text-slate-600">当前运行企业：</span>
           <span className="font-semibold text-slate-900">{state.enterpriseName}</span>
+          <span className="text-slate-300">·</span>
+          <span className="text-xs font-medium text-blue-700">
+            当前治理模式：{getGovernanceProfile(state.enterpriseGovernanceMode).name}
+          </span>
           {state.activePocProfileId ? (
             <StatusLabel label={`已激活自定义 POC（${state.organizations.filter((o) => o.type === 'legal_entity').length} 法人 · ${state.budgets.length} 预算池 · ${state.policies.length} 条制度）`} tone="success" />
           ) : (
@@ -249,6 +261,63 @@ export const PocConfigWizardPage: React.FC = () => {
                     onChange={(e) => setDraft({ ...draft, industry: e.target.value })}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                   />
+                </div>
+              </div>
+
+              {/* 中国三类企业治理模式配置 */}
+              <div className="pt-2 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">
+                      企业治理与费控风格模式（适配民企 / 国企 / 外企差异化内控）
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      决定员工报销时是否强制关联事前申请、项目/WBS、外企反腐声明及预算余量透出方式；各模式共用同一套底层规则与总账守恒引擎。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEnterpriseGovernanceMode(draft.governanceMode || 'agile_private')
+                    }
+                    className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap"
+                  >
+                    立即将所选模式应用到当前运行环境
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {GOVERNANCE_MODE_LIST.map((mode) => {
+                    const isSelected = (draft.governanceMode || 'agile_private') === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setDraft({ ...draft, governanceMode: mode.id })}
+                        className={`text-left rounded-lg border p-3.5 transition-colors ${
+                          isSelected
+                            ? 'border-blue-600 bg-blue-50/40 ring-1 ring-blue-600/20'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-900">
+                            {mode.name}
+                          </span>
+                          {isSelected && (
+                            <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-1">{mode.tagline}</p>
+                        <ul className="mt-2.5 space-y-1 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+                          {mode.highlights.map((h) => (
+                            <li key={h} className="leading-snug">
+                              · {h}
+                            </li>
+                          ))}
+                        </ul>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

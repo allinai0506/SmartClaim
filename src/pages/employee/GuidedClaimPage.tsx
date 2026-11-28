@@ -5,6 +5,8 @@ import {
   ArrowRight,
   Ban,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   FileCheck2,
   HelpCircle,
@@ -14,10 +16,12 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
+import { getGovernanceProfile } from '../../data/governanceModes';
 import {
   GUIDED_DEMO_SCENARIOS,
   GuidedExpenseDraft,
@@ -32,6 +36,13 @@ import { usePlatform } from '../../store/PlatformContext';
 import { Reimbursement, RuleEscalationTicket } from '../../types/domain';
 
 type StepId = 1 | 2 | 3;
+
+const SPLIT_SECOND_CATEGORIES: { id: string; label: string }[] = [
+  { id: 'cat-meal', label: '工作餐饮（含酒店早餐/附带餐费）' },
+  { id: 'cat-local-trans', label: '市内交通' },
+  { id: 'cat-office', label: '办公采购/杂项' },
+  { id: 'cat-conference', label: '会议与培训服务' },
+];
 
 export const GuidedClaimPage: React.FC = () => {
   const {
@@ -59,6 +70,33 @@ export const GuidedClaimPage: React.FC = () => {
   const [isListening, setIsListening] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [showSpendImport, setShowSpendImport] = useState(false);
+  const [showMoreSettings, setShowMoreSettings] = useState(false);
+
+  const govProfile = useMemo(
+    () => getGovernanceProfile(state.enterpriseGovernanceMode),
+    [state.enterpriseGovernanceMode]
+  );
+
+  const approvedRequests = useMemo(
+    () =>
+      state.expenseRequests.filter(
+        (r) => r.applicantId === currentEmployee.id && r.status === 'approved'
+      ),
+    [state.expenseRequests, currentEmployee.id]
+  );
+
+  const openAdvanceTotal = useMemo(
+    () =>
+      state.employeeAdvances
+        .filter(
+          (a) =>
+            a.employeeId === currentEmployee.id &&
+            a.remainingAmount > 0 &&
+            a.status !== 'settled'
+        )
+        .reduce((sum, a) => sum + a.remainingAmount, 0),
+    [state.employeeAdvances, currentEmployee.id]
+  );
 
   // 提交成功态或 Path E 转交成功态
   const [submittedResult, setSubmittedResult] = useState<{
@@ -96,7 +134,22 @@ export const GuidedClaimPage: React.FC = () => {
     return [...personal, ...corpCard];
   }, [state.transactions, currentEmployee.id]);
 
-  // 接收首页快捷入口带入的文字、文件、消费记录或演示场景
+  const shouldAutoExpandSettings = (parsed: GuidedExpenseDraft) =>
+    govProfile.autoExpandMoreSettings ||
+    Boolean(parsed.autoExpandedReasons && parsed.autoExpandedReasons.length > 0) ||
+    Boolean(parsed.expenseRequestId) ||
+    Boolean(parsed.enableInvoiceSplit) ||
+    Boolean(parsed.enableProjectAllocation) ||
+    Boolean(parsed.enableAdvanceOffset);
+
+  // 切换企业治理模式至国企强控/外企合规时，自动展开进阶设置面板
+  useEffect(() => {
+    if (govProfile.autoExpandMoreSettings && draft) {
+      setShowMoreSettings(true);
+    }
+  }, [govProfile.autoExpandMoreSettings, draft]);
+
+  // 接收首页快捷入口带入的文字、文件、消费记录、演示场景、事前申请或借款冲销意图
   useEffect(() => {
     if (!pendingQuickClaim) return;
 
@@ -112,8 +165,12 @@ export const GuidedClaimPage: React.FC = () => {
           uploadedVouchers: initVouchers,
           employee: currentEmployee,
           businessEvents: state.businessEvents,
+          expenseRequests: state.expenseRequests,
+          projects: state.projects,
+          governanceMode: state.enterpriseGovernanceMode,
         });
         setDraft(parsed);
+        setShowMoreSettings(shouldAutoExpandSettings(parsed));
         setStep(1);
         setSubmittedResult(null);
         setEscalatedTicket(null);
@@ -132,34 +189,75 @@ export const GuidedClaimPage: React.FC = () => {
           selectedTransaction: txn,
           employee: currentEmployee,
           businessEvents: state.businessEvents,
+          expenseRequests: state.expenseRequests,
+          projects: state.projects,
+          governanceMode: state.enterpriseGovernanceMode,
         });
         setRawInput(parsed.rawInput);
         setDraft(parsed);
+        setShowMoreSettings(shouldAutoExpandSettings(parsed));
         setStep(1);
       }
       clearPendingQuickClaim();
       return;
     }
 
-    if (pendingQuickClaim.text || pendingQuickClaim.fileName) {
+    if (
+      pendingQuickClaim.text ||
+      pendingQuickClaim.fileName ||
+      pendingQuickClaim.expenseRequestId ||
+      pendingQuickClaim.enableAdvanceOffset
+    ) {
       const initVouchers = pendingQuickClaim.fileName
         ? [createVoucherFromUploadedFile(pendingQuickClaim.fileName)]
         : [];
-      const text = pendingQuickClaim.text || '';
-      setRawInput(text);
+      const linkedReq = pendingQuickClaim.expenseRequestId
+        ? state.expenseRequests.find((r) => r.id === pendingQuickClaim.expenseRequestId)
+        : undefined;
+      const fallbackText =
+        pendingQuickClaim.text ||
+        (linkedReq
+          ? `${linkedReq.destinationCity || ''}${linkedReq.title}，本次报销`
+          : pendingQuickClaim.enableAdvanceOffset
+          ? '本次报销需同步冲销未核销个人借款'
+          : '');
+      setRawInput(fallbackText);
       setVouchers(initVouchers);
       const parsed = parseEmployeeExpenseInput({
-        rawInput: text,
+        rawInput: fallbackText,
         inputMethod: pendingQuickClaim.fileName ? 'upload' : 'text',
         uploadedVouchers: initVouchers,
         employee: currentEmployee,
         businessEvents: state.businessEvents,
+        expenseRequests: state.expenseRequests,
+        projects: state.projects,
+        governanceMode: state.enterpriseGovernanceMode,
+        presetExpenseRequestId: pendingQuickClaim.expenseRequestId,
+        presetEnableAdvanceOffset: pendingQuickClaim.enableAdvanceOffset,
       });
+      if (pendingQuickClaim.enableAdvanceOffset && openAdvanceTotal > 0) {
+        parsed.enableAdvanceOffset = true;
+        parsed.advanceOffsetAmount =
+          parsed.amount > 0 ? Math.min(parsed.amount, openAdvanceTotal) : 0;
+      }
       setDraft(parsed);
+      setShowMoreSettings(true);
       setStep(1);
+      setSubmittedResult(null);
+      setEscalatedTicket(null);
       clearPendingQuickClaim();
     }
-  }, [pendingQuickClaim, currentEmployee, state.businessEvents, state.transactions, clearPendingQuickClaim]);
+  }, [
+    pendingQuickClaim,
+    currentEmployee,
+    state.businessEvents,
+    state.expenseRequests,
+    state.projects,
+    state.transactions,
+    state.enterpriseGovernanceMode,
+    openAdvanceTotal,
+    clearPendingQuickClaim,
+  ]);
 
   // 确定性规则评估（实时绑定真实 state.policies 与 ruleEngine.ts）
   const explanation = useMemo(() => {
@@ -171,6 +269,21 @@ export const GuidedClaimPage: React.FC = () => {
     setDraft((prev) => {
       if (!prev) return prev;
       const merged = { ...prev, ...patch };
+      // 若金额变动，保持借款冲销与分摊金额自动同步不越界
+      if (patch.amount !== undefined) {
+        if (merged.enableAdvanceOffset && merged.advanceOffsetAmount !== undefined) {
+          const cap = Math.min(merged.amount, openAdvanceTotal);
+          if (merged.advanceOffsetAmount > cap) {
+            merged.advanceOffsetAmount = cap;
+          }
+        }
+        if (merged.enableProjectAllocation && merged.projectAllocations) {
+          merged.projectAllocations = merged.projectAllocations.map((a) => ({
+            ...a,
+            amount: Number(((merged.amount * a.ratio) / 100).toFixed(2)),
+          }));
+        }
+      }
       return {
         ...merged,
         minimalQuestions: buildMinimalQuestions(merged),
@@ -194,9 +307,16 @@ export const GuidedClaimPage: React.FC = () => {
       uploadedVouchers: vouchersToUse,
       employee: currentEmployee,
       businessEvents: state.businessEvents,
+      expenseRequests: state.expenseRequests,
+      projects: state.projects,
+      governanceMode: state.enterpriseGovernanceMode,
     });
+    if (parsed.enableAdvanceOffset && openAdvanceTotal > 0) {
+      parsed.advanceOffsetAmount = Math.min(parsed.amount, openAdvanceTotal);
+    }
     setDraft(parsed);
     setVouchers(parsed.vouchers);
+    setShowMoreSettings(shouldAutoExpandSettings(parsed));
     setEscalatedTicket(null);
     setSubmittedResult(null);
     setSubmitError(null);
@@ -215,8 +335,12 @@ export const GuidedClaimPage: React.FC = () => {
       uploadedVouchers: presetVouchers,
       employee: currentEmployee,
       businessEvents: state.businessEvents,
+      expenseRequests: state.expenseRequests,
+      projects: state.projects,
+      governanceMode: state.enterpriseGovernanceMode,
     });
     setDraft(parsed);
+    setShowMoreSettings(shouldAutoExpandSettings(parsed));
     setStep(1);
     setSubmittedResult(null);
     setEscalatedTicket(null);
@@ -290,10 +414,14 @@ export const GuidedClaimPage: React.FC = () => {
       selectedTransaction: txn,
       employee: currentEmployee,
       businessEvents: state.businessEvents,
+      expenseRequests: state.expenseRequests,
+      projects: state.projects,
+      governanceMode: state.enterpriseGovernanceMode,
     });
     setRawInput(parsed.rawInput);
     setVouchers(parsed.vouchers);
     setDraft(parsed);
+    setShowMoreSettings(shouldAutoExpandSettings(parsed));
     setShowSpendImport(false);
   };
 
@@ -306,9 +434,13 @@ export const GuidedClaimPage: React.FC = () => {
         uploadedVouchers: vouchers,
         employee: currentEmployee,
         businessEvents: state.businessEvents,
+        expenseRequests: state.expenseRequests,
+        projects: state.projects,
+        governanceMode: state.enterpriseGovernanceMode,
       });
       setDraft(parsed);
       setVouchers(parsed.vouchers);
+      setShowMoreSettings(shouldAutoExpandSettings(parsed));
       if (parsed.minimalQuestions.length === 0) {
         setStep(2);
       }
@@ -369,6 +501,11 @@ export const GuidedClaimPage: React.FC = () => {
               <div className="mt-0.5 text-2xl font-semibold text-slate-900 tabular-nums">
                 ¥{submittedResult.reimbursement.totalAmount.toLocaleString()}
               </div>
+              {submittedResult.reimbursement.advanceOffsetAmount > 0 && (
+                <div className="mt-0.5 text-xs text-blue-700 tabular-nums">
+                  冲销借款 ¥{submittedResult.reimbursement.advanceOffsetAmount.toLocaleString()} · 预计实付 ¥{submittedResult.reimbursement.netPayableAmount.toLocaleString()}
+                </div>
+              )}
             </div>
             <div>
               <div className="text-xs text-slate-500">报销单号</div>
@@ -755,6 +892,437 @@ export const GuidedClaimPage: React.FC = () => {
                 </div>
               )}
 
+              {/* V1.4 渐进披露「更多设置」：默认折叠，复杂场景或国企/外企模式按需展开 */}
+              <div className="border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowMoreSettings((v) => !v)}
+                  className="flex w-full items-center justify-between py-1.5 text-left text-xs font-medium text-slate-700 hover:text-slate-900"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">
+                      更多设置（事前申请 · 项目分摊 · 一票拆多笔 · 借款冲销）
+                    </span>
+                    {(() => {
+                      const activeTags: string[] = [];
+                      if (draft.expenseRequestId) activeTags.push('已关联事前申请');
+                      else if (draft.soePostHocException) activeTags.push('事后补单例外');
+                      if (draft.enableProjectAllocation) activeTags.push('多项目分摊');
+                      else if (draft.projectId) activeTags.push('已选项目');
+                      if (draft.enableInvoiceSplit) activeTags.push('一票拆多笔');
+                      if (draft.enableAdvanceOffset && (draft.advanceOffsetAmount || 0) > 0) {
+                        activeTags.push(`冲借款 ¥${draft.advanceOffsetAmount}`);
+                      }
+                      if (draft.mncComplianceConfirmed) activeTags.push('已签署外企声明');
+                      return activeTags.length > 0 ? (
+                        <span className="text-[11px] font-normal text-blue-700 truncate">
+                          · {activeTags.join(' / ')}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-normal text-slate-400">
+                          · 普通报销无需展开
+                        </span>
+                      );
+                    })()}
+                  </span>
+                  {showMoreSettings ? (
+                    <ChevronUp className="h-4 w-4 text-slate-400 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-slate-400 shrink-0" />
+                  )}
+                </button>
+
+                {showMoreSettings && (
+                  <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/50 text-xs">
+                    {/* 1. 事前申请关联（国企强控重点） */}
+                    <div className="p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="font-medium text-slate-800">
+                          关联事前费用申请
+                          {govProfile.requirePreSpendRequestForTravel && (
+                            <span className="ml-1.5 text-amber-700">（{govProfile.shortLabel}必选）</span>
+                          )}
+                        </label>
+                        {govProfile.requirePreSpendRequestForTravel && !draft.expenseRequestId && (
+                          <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(draft.soePostHocException)}
+                              onChange={(e) =>
+                                updateDraft({
+                                  soePostHocException: e.target.checked,
+                                  expenseRequestId: e.target.checked ? undefined : draft.expenseRequestId,
+                                })
+                              }
+                              className="rounded border-slate-300"
+                            />
+                            无事前申请，走事后补单例外审批
+                          </label>
+                        )}
+                      </div>
+                      <select
+                        value={draft.expenseRequestId || ''}
+                        onChange={(e) => {
+                          const reqId = e.target.value || undefined;
+                          const matchedReq = approvedRequests.find((r) => r.id === reqId);
+                          updateDraft({
+                            expenseRequestId: reqId,
+                            soePostHocException: reqId ? false : draft.soePostHocException,
+                            projectId: matchedReq?.projectId || draft.projectId,
+                          });
+                        }}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value="">不关联事前申请（直接报销）</option>
+                        {approvedRequests.map((req) => (
+                          <option key={req.id} value={req.id}>
+                            {req.code} · {req.title}（已批 ¥{req.totalEstimatedAmount.toLocaleString()}）
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* 2. 归属项目与多项目比例分摊 */}
+                    <div className="p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="font-medium text-slate-800">
+                          归属核算项目 / WBS
+                          {govProfile.requireProjectOrCostCenter && (
+                            <span className="ml-1.5 text-amber-700">（{govProfile.shortLabel}必选）</span>
+                          )}
+                        </label>
+                        {state.projects.length >= 2 && (
+                          <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(draft.enableProjectAllocation)}
+                              onChange={(e) => {
+                                const enabled = e.target.checked;
+                                if (enabled) {
+                                  const p1 = draft.projectId || state.projects[0].id;
+                                  const p2 =
+                                    state.projects.find((p) => p.id !== p1)?.id ||
+                                    state.projects[1].id;
+                                  updateDraft({
+                                    enableProjectAllocation: true,
+                                    projectId: p1,
+                                    projectAllocations: [
+                                      {
+                                        projectId: p1,
+                                        ratio: 60,
+                                        amount: Number(((draft.amount * 60) / 100).toFixed(2)),
+                                      },
+                                      {
+                                        projectId: p2,
+                                        ratio: 40,
+                                        amount: Number(((draft.amount * 40) / 100).toFixed(2)),
+                                      },
+                                    ],
+                                  });
+                                } else {
+                                  updateDraft({
+                                    enableProjectAllocation: false,
+                                    projectAllocations: undefined,
+                                  });
+                                }
+                              }}
+                              className="rounded border-slate-300"
+                            />
+                            启用多项目比例分摊
+                          </label>
+                        )}
+                      </div>
+
+                      {!draft.enableProjectAllocation ? (
+                        <select
+                          value={draft.projectId || ''}
+                          onChange={(e) => updateDraft({ projectId: e.target.value || undefined })}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                        >
+                          <option value="">不指定具体项目（归属部门公共费用）</option>
+                          {state.projects.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.code} · {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <div className="space-y-2">
+                          {(draft.projectAllocations || []).map((alloc, idx) => (
+                            <div key={idx} className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={alloc.projectId}
+                                onChange={(e) => {
+                                  const next = [...(draft.projectAllocations || [])];
+                                  next[idx] = { ...next[idx], projectId: e.target.value };
+                                  updateDraft({
+                                    projectAllocations: next,
+                                    projectId: next[0]?.projectId,
+                                  });
+                                }}
+                                className="flex-1 min-w-[180px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                              >
+                                {state.projects.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.code} · {p.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={99}
+                                  value={alloc.ratio}
+                                  onChange={(e) => {
+                                    const rawVal = Math.max(1, Math.min(99, Number(e.target.value) || 0));
+                                    const next = [...(draft.projectAllocations || [])];
+                                    if (next.length === 2) {
+                                      const otherIdx = idx === 0 ? 1 : 0;
+                                      const otherRatio = 100 - rawVal;
+                                      next[idx] = {
+                                        ...next[idx],
+                                        ratio: rawVal,
+                                        amount: Number(((draft.amount * rawVal) / 100).toFixed(2)),
+                                      };
+                                      next[otherIdx] = {
+                                        ...next[otherIdx],
+                                        ratio: otherRatio,
+                                        amount: Number(
+                                          (draft.amount - next[idx].amount).toFixed(2)
+                                        ),
+                                      };
+                                    } else {
+                                      next[idx] = {
+                                        ...next[idx],
+                                        ratio: rawVal,
+                                        amount: Number(((draft.amount * rawVal) / 100).toFixed(2)),
+                                      };
+                                    }
+                                    updateDraft({ projectAllocations: next });
+                                  }}
+                                  className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-mono tabular-nums text-xs"
+                                />
+                                <span className="text-slate-500">%</span>
+                              </div>
+                              <span className="w-24 text-right font-mono tabular-nums text-slate-700">
+                                ¥{alloc.amount.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                            分摊合计：
+                            {(draft.projectAllocations || []).reduce((s, a) => s + a.ratio, 0)}% · ¥
+                            {draft.amount.toLocaleString()}（财务制证时自动按比例拆分借方科目）
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. 一票拆多笔明细（如酒店含早/住宿拆餐饮） */}
+                    <div className="p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={draft.amount <= 10}
+                            checked={Boolean(draft.enableInvoiceSplit)}
+                            onChange={(e) => {
+                              const enabled = e.target.checked;
+                              if (enabled) {
+                                const suggested = Math.min(
+                                  Math.max(10, Math.round(draft.amount * 0.25)),
+                                  Math.max(10, draft.amount - 10)
+                                );
+                                updateDraft({
+                                  enableInvoiceSplit: true,
+                                  splitSecondAmount: draft.splitSecondAmount || suggested,
+                                  splitSecondCategoryId: draft.splitSecondCategoryId || 'cat-meal',
+                                  splitSecondNote:
+                                    draft.splitSecondNote || '同票拆分：酒店含早/附带餐饮',
+                                });
+                              } else {
+                                updateDraft({
+                                  enableInvoiceSplit: false,
+                                  splitSecondAmount: undefined,
+                                });
+                              }
+                            }}
+                            className="rounded border-slate-300"
+                          />
+                          一票拆多笔明细（如一张酒店票中拆出早餐/餐饮，单票严格防重守恒）
+                        </label>
+                      </div>
+
+                      {draft.enableInvoiceSplit && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                          <div>
+                            <label className="block text-[11px] text-slate-500">拆出金额（元）</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={Math.max(1, draft.amount - 1)}
+                              step="0.01"
+                              value={draft.splitSecondAmount || ''}
+                              onChange={(e) =>
+                                updateDraft({
+                                  splitSecondAmount: Math.max(0, Number(e.target.value) || 0),
+                                })
+                              }
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono tabular-nums text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-500">第二笔费用性质</label>
+                            <select
+                              value={draft.splitSecondCategoryId || 'cat-meal'}
+                              onChange={(e) =>
+                                updateDraft({ splitSecondCategoryId: e.target.value })
+                              }
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                            >
+                              {SPLIT_SECOND_CATEGORIES.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-500">拆分用途说明</label>
+                            <input
+                              type="text"
+                              value={draft.splitSecondNote || ''}
+                              onChange={(e) => updateDraft({ splitSecondNote: e.target.value })}
+                              placeholder="如：酒店早餐费"
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div className="sm:col-span-3 text-[11px] font-mono tabular-nums text-slate-600">
+                            {(() => {
+                              const s2 = Number(draft.splitSecondAmount || 0);
+                              const s1 = Number((draft.amount - s2).toFixed(2));
+                              return s1 > 0 && s2 > 0
+                                ? `票面守恒：主明细（${draft.categoryPlainName}）¥${s1.toLocaleString()} + 拆出明细 ¥${s2.toLocaleString()} = 总计 ¥${draft.amount.toLocaleString()}（下一步将按 ¥${s1.toLocaleString()} 核验主类标准）`
+                                : '请输入大于 0 且小于票面总额的拆出金额';
+                            })()}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 4. 冲销个人未核销借款（存在借款余额时出现） */}
+                    {openAdvanceTotal > 0 && (
+                      <div className="p-3.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(draft.enableAdvanceOffset)}
+                              onChange={(e) => {
+                                const enabled = e.target.checked;
+                                updateDraft({
+                                  enableAdvanceOffset: enabled,
+                                  advanceOffsetAmount: enabled
+                                    ? Math.min(draft.amount, openAdvanceTotal)
+                                    : 0,
+                                });
+                              }}
+                              className="rounded border-slate-300"
+                            />
+                            冲销个人未核销借款（当前待还 ¥{openAdvanceTotal.toLocaleString()}）
+                          </label>
+                          {draft.enableAdvanceOffset && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDraft({
+                                  advanceOffsetAmount: Math.min(draft.amount, openAdvanceTotal),
+                                })
+                              }
+                              className="text-[11px] font-medium text-blue-600 hover:underline"
+                            >
+                              按上限全额冲销
+                            </button>
+                          )}
+                        </div>
+                        {draft.enableAdvanceOffset && (
+                          <div className="flex flex-wrap items-center gap-3 pt-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-slate-500">本次冲销</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={Math.min(draft.amount, openAdvanceTotal)}
+                                step="0.01"
+                                value={draft.advanceOffsetAmount || 0}
+                                onChange={(e) =>
+                                  updateDraft({
+                                    advanceOffsetAmount: Math.max(
+                                      0,
+                                      Math.min(
+                                        Number(e.target.value) || 0,
+                                        Math.min(draft.amount, openAdvanceTotal)
+                                      )
+                                    ),
+                                  })
+                                }
+                                className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono tabular-nums text-xs"
+                              />
+                              <span className="text-slate-500">元</span>
+                            </div>
+                            <span className="font-mono tabular-nums text-blue-700">
+                              预计实际打款净额：¥
+                              {Math.max(
+                                0,
+                                Number((draft.amount - (draft.advanceOffsetAmount || 0)).toFixed(2))
+                              ).toLocaleString()}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 5. 外企反腐与外部招待合规声明（外企合规模式或涉及商务招待时出现） */}
+                    {(govProfile.requireMncComplianceDeclaration ||
+                      draft.categoryId === 'cat-hospitality') && (
+                      <div className="p-3.5 space-y-2">
+                        <div className="font-medium text-slate-800">
+                          反商业贿赂与外部人员合规声明
+                          {govProfile.requireMncComplianceDeclaration &&
+                            draft.categoryId === 'cat-hospitality' && (
+                              <span className="ml-1.5 text-amber-700">（外企合规必填）</span>
+                            )}
+                        </div>
+                        <input
+                          type="text"
+                          value={draft.mncExternalOrgTitle || ''}
+                          onChange={(e) =>
+                            updateDraft({ mncExternalOrgTitle: e.target.value })
+                          }
+                          placeholder="外部来宾单位与职务（如：某商业银行信息科技部 总经理）"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800"
+                        />
+                        <label className="inline-flex items-start gap-2 text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(draft.mncComplianceConfirmed)}
+                            onChange={(e) =>
+                              updateDraft({ mncComplianceConfirmed: e.target.checked })
+                            }
+                            className="mt-0.5 rounded border-slate-300"
+                          />
+                          <span>
+                            我声明本次招待/外部业务支出未涉及政府官员不当利益输送，符合公司反商业贿赂及 FCPA 合规准则。
+                          </span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center justify-between border-t border-slate-100 pt-4">
                 <div className="text-xs text-slate-500">
                   发票凭证：{draft.hasInvoice ? `已准备 ${draft.vouchers.length} 份` : '暂未上传（下一步会告诉您是否必须）'}
@@ -830,13 +1398,26 @@ export const GuidedClaimPage: React.FC = () => {
                 <p className="mt-1 text-sm leading-relaxed text-slate-700">
                   {explanation.whyExplanation}
                 </p>
+                {explanation.governanceNotice && (
+                  <p className="mt-2 text-xs text-slate-600">
+                    <span className="font-medium text-slate-800">
+                      当前企业治理模式（{govProfile.shortLabel}）：
+                    </span>
+                    {explanation.governanceNotice}
+                    {explanation.availableBudgetAmount !== undefined && (
+                      <span className="ml-1.5 font-mono tabular-nums font-medium text-slate-800">
+                        · 部门可用预算余量 ¥{explanation.availableBudgetAmount.toLocaleString()}
+                      </span>
+                    )}
+                  </p>
+                )}
               </div>
             </div>
 
-            {/* 路径 B：缺少材料 -> 现场一键补传，补齐后立刻重算进入正常流程 */}
+            {/* 路径 B：缺少材料/必选治理项 -> 现场一键补齐，补齐后立刻重算进入正常流程 */}
             {explanation.outcome === 'B_MISSING_MATERIAL' && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
-                <div className="text-sm font-semibold text-amber-950">还缺少以下材料</div>
+                <div className="text-sm font-semibold text-amber-950">还缺少以下材料或必要信息</div>
                 {explanation.missingMaterials.map((m) => (
                   <div
                     key={m.id}
@@ -871,6 +1452,82 @@ export const GuidedClaimPage: React.FC = () => {
                           一键模拟补传已开好的电子发票
                         </button>
                       </div>
+                    ) : m.actionType === 'select_request' ? (
+                      <div className="space-y-2 pt-1">
+                        <select
+                          value={draft.expenseRequestId || ''}
+                          onChange={(e) => {
+                            const reqId = e.target.value || undefined;
+                            const matchedReq = approvedRequests.find((r) => r.id === reqId);
+                            updateDraft({
+                              expenseRequestId: reqId,
+                              soePostHocException: false,
+                              projectId: matchedReq?.projectId || draft.projectId,
+                            });
+                          }}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+                        >
+                          <option value="">请选择一条已审批通过的事前费用申请...</option>
+                          {approvedRequests.map((req) => (
+                            <option key={req.id} value={req.id}>
+                              {req.code} · {req.title}（已批 ¥{req.totalEstimatedAmount.toLocaleString()}）
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span>若属紧急公务未能提前立项，可转入主管事后补单例外审批：</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDraft({
+                                soePostHocException: true,
+                                exceptionReason:
+                                  draft.exceptionReason ||
+                                  '因客户现场临时紧急安排未能提前立项，现补交事后例外审批说明',
+                              })
+                            }
+                            className="font-medium text-blue-700 hover:underline whitespace-nowrap"
+                          >
+                            无事前申请，改走事后补单例外审批 →
+                          </button>
+                        </div>
+                      </div>
+                    ) : m.actionType === 'select_project' ? (
+                      <select
+                        value={draft.projectId || ''}
+                        onChange={(e) => updateDraft({ projectId: e.target.value || undefined })}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value="">请选择归属的成本中心 / 项目 WBS 编码...</option>
+                        {state.projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.code} · {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : m.actionType === 'confirm_mnc_compliance' ? (
+                      <div className="space-y-2 pt-1">
+                        <input
+                          type="text"
+                          value={draft.mncExternalOrgTitle || ''}
+                          onChange={(e) => updateDraft({ mncExternalOrgTitle: e.target.value })}
+                          placeholder="外部来宾单位与职务（如：中汇数科银行 信息技术部总经理）"
+                          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+                        />
+                        <label className="inline-flex items-start gap-2 text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(draft.mncComplianceConfirmed)}
+                            onChange={(e) =>
+                              updateDraft({ mncComplianceConfirmed: e.target.checked })
+                            }
+                            className="mt-0.5 rounded border-slate-300"
+                          />
+                          <span>
+                            我声明本次外部招待符合公司反商业贿赂及 FCPA 合规要求，无不当利益输送。
+                          </span>
+                        </label>
+                      </div>
                     ) : (
                       <input
                         type="text"
@@ -885,12 +1542,14 @@ export const GuidedClaimPage: React.FC = () => {
               </div>
             )}
 
-            {/* 路径 C：超出公司标准 -> 清晰展示超标金额 + 现场填写例外说明 */}
+            {/* 路径 C：超出公司标准 / 事后补单例外 -> 清晰展示超标金额 + 现场填写例外说明 */}
             {explanation.outcome === 'C_OVER_STANDARD' && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-sm font-semibold text-amber-950">
-                    填写超标原因，即可申请例外审批
+                    {draft.soePostHocException
+                      ? '填写事后补单原因，即可提交主管例外审批'
+                      : '填写超标原因，即可申请例外审批'}
                   </div>
                   {explanation.overageAmount !== undefined && explanation.overageAmount > 0 && (
                     <span className="text-xs font-semibold text-amber-800 tabular-nums">
@@ -905,15 +1564,25 @@ export const GuidedClaimPage: React.FC = () => {
                   value={draft.exceptionReason}
                   onChange={(e) => updateDraft({ exceptionReason: e.target.value })}
                   rows={2}
-                  placeholder="请简短说明为什么超过公司标准（例如：客户现场附近协议酒店满房，临时入住周边商务酒店）"
+                  placeholder={
+                    draft.soePostHocException
+                      ? '请简短说明未能提前提交事前申请的客观原因'
+                      : '请简短说明为什么超过公司标准（例如：客户现场附近协议酒店满房，临时入住周边商务酒店）'
+                  }
                   className="w-full rounded-lg border border-amber-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
                 />
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-slate-500">常用说明参考：</span>
-                  {[
-                    '北京展会高峰期间协议酒店满房，已选择距客户最近的商务酒店',
-                    '客户临时调整会议地点，为保障按时参会就近入住',
-                  ].map((tpl) => (
+                  {(draft.soePostHocException
+                    ? [
+                        '因客户临时召集紧急交付评审，未能提前走完事前审批流程',
+                        '突发运维故障需立即赶赴现场处置，现补充事后例外审批说明',
+                      ]
+                    : [
+                        '北京展会高峰期间协议酒店满房，已选择距客户最近的商务酒店',
+                        '客户临时调整会议地点，为保障按时参会就近入住',
+                      ]
+                  ).map((tpl) => (
                     <button
                       key={tpl}
                       type="button"
@@ -1094,14 +1763,73 @@ export const GuidedClaimPage: React.FC = () => {
                   : '已核验'}
               </dd>
             </div>
+            {draft.expenseRequestId && (
+              <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
+                <dt className="shrink-0 text-slate-500">关联事前申请</dt>
+                <dd className="text-right text-slate-800">
+                  {(() => {
+                    const req = state.expenseRequests.find((r) => r.id === draft.expenseRequestId);
+                    return req ? `${req.code} · ${req.title}` : draft.expenseRequestId;
+                  })()}
+                </dd>
+              </div>
+            )}
+            {(draft.enableProjectAllocation && draft.projectAllocations && draft.projectAllocations.length >= 2) ? (
+              <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
+                <dt className="shrink-0 text-slate-500">多项目分摊</dt>
+                <dd className="text-right text-slate-800 font-mono tabular-nums text-xs">
+                  {draft.projectAllocations
+                    .map((a) => {
+                      const p = state.projects.find((x) => x.id === a.projectId);
+                      return `${p?.code || a.projectId} ${a.ratio}% (¥${a.amount.toLocaleString()})`;
+                    })
+                    .join(' / ')}
+                </dd>
+              </div>
+            ) : draft.projectId ? (
+              <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
+                <dt className="shrink-0 text-slate-500">归属核算项目</dt>
+                <dd className="text-right text-slate-800">
+                  {(() => {
+                    const p = state.projects.find((x) => x.id === draft.projectId);
+                    return p ? `${p.code} · ${p.name}` : draft.projectId;
+                  })()}
+                </dd>
+              </div>
+            ) : null}
+            {draft.enableInvoiceSplit && draft.splitSecondAmount && draft.splitSecondAmount > 0 && (
+              <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
+                <dt className="shrink-0 text-slate-500">一票拆多笔</dt>
+                <dd className="text-right text-slate-800 font-mono tabular-nums text-xs">
+                  {draft.categoryPlainName} ¥
+                  {Number((draft.amount - draft.splitSecondAmount).toFixed(2)).toLocaleString()} +{' '}
+                  {SPLIT_SECOND_CATEGORIES.find((c) => c.id === draft.splitSecondCategoryId)
+                    ?.label || '拆出明细'}{' '}
+                  ¥{draft.splitSecondAmount.toLocaleString()}
+                </dd>
+              </div>
+            )}
             {explanation.requiresExceptionReason && (
               <div className="flex items-center justify-between gap-4 px-5 py-3.5 text-sm bg-amber-50/50">
-                <dt className="shrink-0 text-amber-800">超标说明</dt>
+                <dt className="shrink-0 text-amber-800">
+                  {draft.soePostHocException ? '事后补单说明' : '超标说明'}
+                </dt>
                 <dd className="text-right text-amber-950">{draft.exceptionReason}</dd>
               </div>
             )}
             <div className="flex items-center justify-between px-5 py-4 text-base bg-white rounded-b-xl">
-              <dt className="font-semibold text-slate-900">5. 本次报销总额</dt>
+              <div>
+                <dt className="font-semibold text-slate-900">5. 本次报销总额</dt>
+                {draft.enableAdvanceOffset && (draft.advanceOffsetAmount || 0) > 0 && (
+                  <div className="text-xs text-blue-700 font-mono tabular-nums mt-0.5">
+                    冲销借款 ¥{(draft.advanceOffsetAmount || 0).toLocaleString()} · 预计实付净额 ¥
+                    {Math.max(
+                      0,
+                      Number((draft.amount - (draft.advanceOffsetAmount || 0)).toFixed(2))
+                    ).toLocaleString()}
+                  </div>
+                )}
+              </div>
               <dd className="text-xl font-bold text-blue-700 tabular-nums">
                 ¥{draft.amount.toLocaleString()}
               </dd>

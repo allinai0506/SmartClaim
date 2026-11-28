@@ -59,6 +59,7 @@ import {
   GuidedRuleExplanation,
   evaluateGuidedEmployeeClaim,
 } from '../engines/employeeClaimEngine';
+import { getGovernanceProfile } from '../data/governanceModes';
 import {
   AccountingEntry,
   AccountsPayable,
@@ -70,6 +71,8 @@ import {
   BusinessEvent,
   DemoScenarioId,
   EmployeeAdvance,
+  EmployeeUiMode,
+  EnterpriseGovernanceMode,
   ExpenseCategory,
   ExpenseItem,
   ExpensePolicy,
@@ -150,6 +153,8 @@ export function createInitialState(): PlatformState {
 
   return deepCloneState({
     enterpriseName: '上海云枢科技集团',
+    enterpriseGovernanceMode: 'agile_private',
+    employeeUiMode: 'minimal',
     activeDemoScenarioId: null,
     activePocProfileId: null,
     currentRole: 'employee',
@@ -203,6 +208,8 @@ interface PlatformContextValue {
   dismissToast: (id: string) => void;
   switchRole: (role: UserRole, keepPage?: boolean) => void;
   setActivePage: (page: PageId) => void;
+  setEmployeeUiMode: (mode: EmployeeUiMode) => void;
+  setEnterpriseGovernanceMode: (mode: EnterpriseGovernanceMode) => void;
   markNotificationRead: (id: string) => void;
   resetDemoData: () => void;
 
@@ -538,12 +545,16 @@ interface PlatformContextValue {
     transactionId?: string;
     presetId?: 'A' | 'B' | 'C' | 'D' | 'E';
     fileName?: string;
+    expenseRequestId?: string;
+    enableAdvanceOffset?: boolean;
   } | null;
   startGuidedClaim: (payload?: {
     text?: string;
     transactionId?: string;
     presetId?: 'A' | 'B' | 'C' | 'D' | 'E';
     fileName?: string;
+    expenseRequestId?: string;
+    enableAdvanceOffset?: boolean;
   }) => void;
   clearPendingQuickClaim: () => void;
   submitGuidedEmployeeClaim: (draft: GuidedExpenseDraft) => {
@@ -610,8 +621,18 @@ function loadPersistedState(): PlatformState {
             : p
         );
       }
+      const validGovModes: EnterpriseGovernanceMode[] = ['agile_private', 'strict_soe', 'global_mnc'];
+      const hydratedGovMode: EnterpriseGovernanceMode = validGovModes.includes(
+        parsed.enterpriseGovernanceMode
+      )
+        ? parsed.enterpriseGovernanceMode
+        : 'agile_private';
+      const hydratedUiMode: EmployeeUiMode =
+        parsed.employeeUiMode === 'pro' ? 'pro' : 'minimal';
       return {
         ...parsed,
+        enterpriseGovernanceMode: hydratedGovMode,
+        employeeUiMode: hydratedUiMode,
         policies: hydratedPolicies,
         ruleEscalations: Array.isArray(parsed.ruleEscalations) ? parsed.ruleEscalations : [],
       };
@@ -950,6 +971,56 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((prev) => ({ ...prev, activePage: page }));
   };
 
+  const setEmployeeUiMode: PlatformContextValue['setEmployeeUiMode'] = (mode) => {
+    const proOnlyPages: PageId[] = [
+      'emp-events',
+      'emp-requests',
+      'emp-transactions',
+      'emp-reimbursements',
+      'emp-advances',
+      'emp-todos',
+      'emp-invoices',
+      'emp-ai',
+    ];
+    setState((prev) => ({
+      ...prev,
+      employeeUiMode: mode,
+      activePage:
+        mode === 'minimal' &&
+        prev.currentRole === 'employee' &&
+        proOnlyPages.includes(prev.activePage)
+          ? 'emp-home'
+          : prev.activePage,
+    }));
+    pushToast(
+      mode === 'pro' ? '已切换至员工专业工作台' : '已切换至员工极简模式',
+      mode === 'pro'
+        ? '已解锁业务事件、事前申请、垫付与备用金、电子凭证中心等完整能力，数据与极简模式实时互通'
+        : '已回到极简任务首页，复杂功能可在「我要报销 → 更多设置」中随时按需展开',
+      'info'
+    );
+  };
+
+  const setEnterpriseGovernanceMode: PlatformContextValue['setEnterpriseGovernanceMode'] = (mode) => {
+    const profile = getGovernanceProfile(mode);
+    setState((prev) => ({
+      ...prev,
+      enterpriseGovernanceMode: mode,
+      auditLogs: appendAudit(
+        prev,
+        '企业治理模式',
+        '切换企业治理模式',
+        mode,
+        `已切换企业治理模式为「${profile.name}」：${profile.tagline}`
+      ),
+    }));
+    pushToast(
+      `已切换至「${profile.name}」`,
+      profile.tagline,
+      'info'
+    );
+  };
+
   const markNotificationRead = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -1007,9 +1078,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const next = deepCloneState(buildStateFromPocConfig(cleanConfig));
     setState(next);
     setSessionRevision((r) => r + 1);
+    const govProfile = getGovernanceProfile(next.enterpriseGovernanceMode);
     pushToast(
       `已激活 POC 定制企业：${cleanConfig.enterpriseName}`,
-      `组织、预算、费用标准与审批流已全部切换至该企业隔离环境`,
+      `已同步启用「${govProfile.shortLabel}」，组织、预算、费用标准与审批流已全部切换至该企业隔离环境`,
       'success'
     );
   };
@@ -10227,17 +10299,76 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
+    // 2.5 V1.4 渐进披露财务守恒校验（一票拆多笔 / 多项目分摊 / 借款冲销）
+    const isSplitActive =
+      Boolean(draft.enableInvoiceSplit) &&
+      typeof draft.splitSecondAmount === 'number' &&
+      draft.splitSecondAmount > 0;
+    if (draft.enableInvoiceSplit) {
+      const splitAmt = Number(draft.splitSecondAmount || 0);
+      if (splitAmt <= 0 || splitAmt >= draft.amount) {
+        const errMsg = `一票拆多笔金额不合法：拆出金额需大于 0 且小于总金额 ¥${draft.amount.toLocaleString()}`;
+        pushToast('拆票金额校验未通过', errMsg, 'warning');
+        return { ok: false, error: errMsg, explanation };
+      }
+    }
+
+    let normalizedAllocRatios: { projectId: string; ratio: number }[] | undefined;
+    if (draft.enableProjectAllocation && draft.projectAllocations && draft.projectAllocations.length > 0) {
+      const validRows = draft.projectAllocations.filter((a) => a.projectId && a.ratio > 0);
+      const ratioSum = Math.round(validRows.reduce((s, a) => s + Number(a.ratio || 0), 0) * 100) / 100;
+      if (validRows.length < 2 || Math.abs(ratioSum - 100) > 0.01) {
+        const errMsg = `多项目分摊比例合计必须等于 100%（当前为 ${ratioSum}%）`;
+        pushToast('项目分摊比例校验未通过', errMsg, 'warning');
+        return { ok: false, error: errMsg, explanation };
+      }
+      normalizedAllocRatios = validRows.map((a) => ({
+        projectId: a.projectId,
+        ratio: Number(a.ratio),
+      }));
+    }
+
+    const availableAdvanceBalance = state.employeeAdvances
+      .filter((a) => a.employeeId === emp.id && a.remainingAmount > 0 && a.status !== 'settled')
+      .reduce((s, a) => s + a.remainingAmount, 0);
+    const maxOffsetAllowed = Math.min(draft.amount, availableAdvanceBalance);
+    let safeAdvanceOffset = 0;
+    if (draft.enableAdvanceOffset && Number(draft.advanceOffsetAmount || 0) > 0) {
+      const requested = Number(draft.advanceOffsetAmount || 0);
+      if (requested > maxOffsetAllowed + 0.01) {
+        const errMsg = `借款冲销金额 ¥${requested.toLocaleString()} 不可超过可冲销上限 ¥${maxOffsetAllowed.toLocaleString()}`;
+        pushToast('借款冲销校验未通过', errMsg, 'warning');
+        return { ok: false, error: errMsg, explanation };
+      }
+      safeAdvanceOffset = Number(Math.min(requested, maxOffsetAllowed).toFixed(2));
+    }
+
     const ts = nowStamp();
     const nowNum = Date.now();
     const seq = String(state.reimbursements.length + 1).padStart(3, '0');
+
+    // 3. 关联事前费用申请与既有 BusinessEvent（优先承接关联申请的业务事件、项目与预算池）
+    const linkedRequest = draft.expenseRequestId
+      ? state.expenseRequests.find((r) => r.id === draft.expenseRequestId)
+      : undefined;
+
     const budget =
+      (linkedRequest?.budgetId
+        ? state.budgets.find((b) => b.id === linkedRequest.budgetId)
+        : undefined) ||
       state.budgets.find((b) => b.dimension === 'department' && b.departmentId === emp.departmentId) ||
       state.budgets.find((b) => b.dimension === 'legal_entity' && b.legalEntityId === emp.legalEntityId) ||
       state.budgets[0];
 
-    // 3. 关联既有 BusinessEvent 或无缝自动建立业务事件（对员工透明）
-    const existingEvent = draft.matchedEventId
-      ? state.businessEvents.find((e) => e.id === draft.matchedEventId)
+    const resolvedProjectId =
+      normalizedAllocRatios?.[0]?.projectId ||
+      draft.projectId ||
+      linkedRequest?.projectId ||
+      undefined;
+
+    const existingEventId = linkedRequest?.businessEventId || draft.matchedEventId;
+    const existingEvent = existingEventId
+      ? state.businessEvents.find((e) => e.id === existingEventId)
       : undefined;
     const newEvent: BusinessEvent | null = existingEvent
       ? null
@@ -10259,6 +10390,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ownerId: emp.id,
           departmentId: emp.departmentId,
           legalEntityId: emp.legalEntityId,
+          projectId: resolvedProjectId,
           destinationCity: draft.city || '上海',
           startDate: draft.incurredDate,
           endDate: draft.incurredDate,
@@ -10269,64 +10401,141 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         };
 
     const targetEvent = existingEvent || newEvent!;
-    const itemId = `item-g-${nowNum}`;
+    const finalProjectId = resolvedProjectId || targetEvent.projectId;
+    const itemId1 = `item-g-${nowNum}-1`;
+    const itemId2 = `item-g-${nowNum}-2`;
     const reimbId = `rbm-g-${nowNum}`;
     const reimbCode = `RBM-202611-${seq}`;
 
-    // 4. 生成真实 Invoice 记录
-    const createdInvoices: Invoice[] = draft.vouchers.map((v, idx) => ({
-      id: `inv-g-${nowNum}-${idx}`,
-      invoiceCode: v.invoiceCode || '011002600888',
-      invoiceNumber: v.invoiceNumber,
-      type: v.fileType,
-      typeLabel: v.fileTypeLabel,
-      sellerName: v.sellerName || draft.merchant,
-      sellerTaxId: '91110105MA0088991X',
-      buyerName: state.enterpriseName,
-      issueDate: v.issueDate || draft.incurredDate,
-      amount: Math.round((v.amount - v.taxAmount) * 100) / 100,
-      taxAmount: v.taxAmount,
-      totalAmount: v.amount,
-      ownerId: emp.id,
-      linkedExpenseItemId: itemId,
-      linkedTransactionId: draft.sourceTransactionId,
-      ocrConfidence: 0.99,
-      verificationStatus: 'verified',
-      verificationSource: 'simulated_local_engine',
-      attachmentFormat: 'PDF',
-      fileName: v.fileName,
-      uploadedAt: ts,
-    }));
+    // 计算单笔金额的多项目分摊数组（保证末位分差吸收在第一项，总额精确守恒）
+    const buildItemAllocations = (itemAmt: number): ProjectAllocation[] | undefined => {
+      if (!normalizedAllocRatios || normalizedAllocRatios.length < 2) return undefined;
+      const computed = normalizedAllocRatios.map((a) => ({
+        projectId: a.projectId,
+        ratio: a.ratio,
+        amount: Number(((itemAmt * a.ratio) / 100).toFixed(2)),
+      }));
+      const sumAmt = Number(computed.reduce((s, x) => s + x.amount, 0).toFixed(2));
+      const diff = Number((itemAmt - sumAmt).toFixed(2));
+      if (Math.abs(diff) > 0) {
+        computed[0].amount = Number((computed[0].amount + diff).toFixed(2));
+      }
+      return computed;
+    };
+
+    const splitAmt2 = isSplitActive ? Number((draft.splitSecondAmount || 0).toFixed(2)) : 0;
+    const splitAmt1 = isSplitActive ? Number((draft.amount - splitAmt2).toFixed(2)) : draft.amount;
+
+    // 4. 生成真实 Invoice 记录（一票拆多笔时，单张发票按精确分差守恒分配至 2 条明细）
+    const createdInvoices: Invoice[] = draft.vouchers.map((v, idx) => {
+      const invId = `inv-g-${nowNum}-${idx}`;
+      let allocations: Invoice['allocations'] = undefined;
+      if (idx === 0 && isSplitActive) {
+        const ratio2 = draft.amount > 0 ? splitAmt2 / draft.amount : 0;
+        const tax2 = Number((v.taxAmount * ratio2).toFixed(2));
+        const tax1 = Number((v.taxAmount - tax2).toFixed(2));
+        allocations = [
+          { expenseItemId: itemId1, allocatedAmount: splitAmt1, allocatedTaxAmount: tax1 },
+          { expenseItemId: itemId2, allocatedAmount: splitAmt2, allocatedTaxAmount: tax2 },
+        ];
+      }
+      return {
+        id: invId,
+        invoiceCode: v.invoiceCode || '011002600888',
+        invoiceNumber: v.invoiceNumber,
+        type: v.fileType,
+        typeLabel: v.fileTypeLabel,
+        sellerName: v.sellerName || draft.merchant,
+        sellerTaxId: '91110105MA0088991X',
+        buyerName: state.enterpriseName,
+        issueDate: v.issueDate || draft.incurredDate,
+        amount: Math.round((v.amount - v.taxAmount) * 100) / 100,
+        taxAmount: v.taxAmount,
+        totalAmount: v.amount,
+        ownerId: emp.id,
+        linkedExpenseItemId: itemId1,
+        linkedTransactionId: draft.sourceTransactionId,
+        allocations,
+        ocrConfidence: 0.99,
+        verificationStatus: 'verified',
+        verificationSource: 'simulated_local_engine',
+        attachmentFormat: 'PDF',
+        fileName: v.fileName,
+        uploadedAt: ts,
+      };
+    });
 
     const primaryInvoice = createdInvoices[0];
+    const tax1 =
+      isSplitActive && primaryInvoice?.allocations
+        ? primaryInvoice.allocations[0].allocatedTaxAmount
+        : primaryInvoice?.taxAmount || 0;
+    const tax2 =
+      isSplitActive && primaryInvoice?.allocations
+        ? primaryInvoice.allocations[1].allocatedTaxAmount
+        : 0;
 
-    // 5. 生成真实 ExpenseItem 记录
-    const newItem: ExpenseItem = {
-      id: itemId,
-      code: `EXP-202611-${String(state.expenseItems.length + 1).padStart(3, '0')}`,
+    // 5. 生成真实 ExpenseItem 记录（支持一票拆多笔、多项目分摊、外企反腐声明）
+    const baseItemSeq = state.expenseItems.length + 1;
+    const primaryItem: ExpenseItem = {
+      id: itemId1,
+      code: `EXP-202611-${String(baseItemSeq).padStart(3, '0')}`,
       businessEventId: targetEvent.id,
       transactionId: draft.sourceTransactionId,
       reimbursementId: reimbId,
       employeeId: emp.id,
       departmentId: emp.departmentId,
-      projectId: targetEvent.projectId,
+      projectId: finalProjectId,
+      projectAllocations: buildItemAllocations(splitAmt1),
       categoryId: draft.categoryId,
       budgetId: budget.id,
       spendMode: 'personal_reimbursement',
       incurredDate: draft.incurredDate,
       city: draft.city || '上海',
       merchant: draft.merchant,
-      amount: draft.amount,
-      taxAmount: primaryInvoice?.taxAmount || 0,
+      amount: splitAmt1,
+      taxAmount: tax1,
       quantity: Math.max(1, draft.quantity),
       unitLabel: draft.unitLabel,
       invoiceId: primaryInvoice?.id,
       businessNote: draft.plainPurpose || draft.plainTitle,
       guestNames: draft.guestList || undefined,
+      businessEvidence: draft.mncExternalOrgTitle?.trim() || undefined,
+      foreignComplianceDeclaration: Boolean(draft.mncComplianceConfirmed) || undefined,
       exceptionRequested: explanation.outcome === 'C_OVER_STANDARD',
       exceptionReason: draft.exceptionReason.trim() || undefined,
       status: 'in_reimbursement',
     };
+
+    const createdItems: ExpenseItem[] = [primaryItem];
+    if (isSplitActive) {
+      const secondCatId = draft.splitSecondCategoryId || 'cat-meal';
+      createdItems.push({
+        id: itemId2,
+        code: `EXP-202611-${String(baseItemSeq + 1).padStart(3, '0')}`,
+        businessEventId: targetEvent.id,
+        transactionId: draft.sourceTransactionId,
+        reimbursementId: reimbId,
+        employeeId: emp.id,
+        departmentId: emp.departmentId,
+        projectId: finalProjectId,
+        projectAllocations: buildItemAllocations(splitAmt2),
+        categoryId: secondCatId,
+        budgetId: budget.id,
+        spendMode: 'personal_reimbursement',
+        incurredDate: draft.incurredDate,
+        city: draft.city || '上海',
+        merchant: draft.merchant,
+        amount: splitAmt2,
+        taxAmount: tax2,
+        quantity: 1,
+        unitLabel: '笔',
+        invoiceId: primaryInvoice?.id,
+        businessNote: draft.splitSecondNote?.trim() || '同票拆分明细（如酒店含早/附带餐饮）',
+        foreignComplianceDeclaration: Boolean(draft.mncComplianceConfirmed) || undefined,
+        status: 'in_reimbursement',
+      });
+    }
 
     // 6. 冻结 PolicySnapshot 并确定路由状态
     const frozenSnapshot = createPolicySnapshot(state.policies, draft.incurredDate, ts);
@@ -10334,22 +10543,38 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const nextStatus: Reimbursement['status'] = needsException
       ? 'pending_exception'
       : 'pending_finance';
+    const netPayableAmount = Number((draft.amount - safeAdvanceOffset).toFixed(2));
+    const govProfile = getGovernanceProfile(state.enterpriseGovernanceMode);
+
+    const extraAuditNotes: string[] = [];
+    if (linkedRequest) extraAuditNotes.push(`关联事前申请 ${linkedRequest.code}`);
+    if (isSplitActive) extraAuditNotes.push(`同票拆为 2 笔明细（¥${splitAmt1} + ¥${splitAmt2}）`);
+    if (normalizedAllocRatios) {
+      extraAuditNotes.push(
+        `多项目分摊（${normalizedAllocRatios.map((a) => `${a.ratio}%`).join('/')}）`
+      );
+    }
+    if (safeAdvanceOffset > 0) {
+      extraAuditNotes.push(`申报冲销借款 ¥${safeAdvanceOffset.toLocaleString()}，预计打款净额 ¥${netPayableAmount.toLocaleString()}`);
+    }
+    if (draft.mncComplianceConfirmed) extraAuditNotes.push('已签署外企反商业贿赂合规声明');
 
     const newReimb: Reimbursement = {
       id: reimbId,
       code: reimbCode,
       title: draft.plainPurpose.slice(0, 28) || draft.plainTitle,
       businessEventId: targetEvent.id,
+      expenseRequestId: linkedRequest?.id,
       applicantId: emp.id,
       departmentId: emp.departmentId,
       legalEntityId: emp.legalEntityId,
-      projectId: targetEvent.projectId,
+      projectId: finalProjectId,
       budgetId: budget.id,
-      expenseItemIds: [itemId],
+      expenseItemIds: createdItems.map((it) => it.id),
       totalAmount: draft.amount,
       approvedAmount: draft.amount,
-      advanceOffsetAmount: 0,
-      netPayableAmount: draft.amount,
+      advanceOffsetAmount: safeAdvanceOffset,
+      netPayableAmount,
       riskLevel: needsException ? 'medium' : 'low',
       isAutoPassedCandidate: !needsException && draft.amount <= 15000,
       isOverBudget: !explanation.budgetOk,
@@ -10368,10 +10593,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           operatorId: emp.id,
           operatorName: emp.name,
           operatorRole: emp.title,
-          action: needsException ? '提交超标准例外报销' : '极简引导提交报销',
-          reason: needsException
-            ? `超标原因：${draft.exceptionReason.trim()}（锁定制度快照 ${frozenSnapshot.snapshotId}）`
-            : `规则预检全部通过，${explanation.matchedCitations[0] ? `符合《${explanation.matchedCitations[0].policyName}》(${explanation.matchedCitations[0].version})` : '凭证齐全'}`,
+          action: needsException ? '提交超标准/事后例外报销' : '极简引导提交报销',
+          reason: [
+            `模式：${govProfile.shortLabel}`,
+            needsException
+              ? `例外说明：${draft.exceptionReason.trim()}（锁定制度快照 ${frozenSnapshot.snapshotId}）`
+              : `规则预检全部通过，${explanation.matchedCitations[0] ? `符合《${explanation.matchedCitations[0].policyName}》(${explanation.matchedCitations[0].version})` : '凭证齐全'}`,
+            ...extraAuditNotes,
+          ].join('；'),
           timestamp: ts,
         },
       ],
@@ -10384,10 +10613,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         targetType: 'exception_approval',
         targetId: reimbId,
         targetCode: reimbCode,
-        targetTitle: `【超标例外审批】${newReimb.title}`,
+        targetTitle: draft.soePostHocException
+          ? `【事后补单例外审批】${newReimb.title}`
+          : `【超标例外审批】${newReimb.title}`,
         applicantId: emp.id,
         approverId: emp.managerId || 'emp-02',
-        stepName: '主管超标例外审批',
+        stepName: draft.soePostHocException ? '主管事后补单例外审批' : '主管超标例外审批',
         stepOrder: 1,
         status: 'pending',
         dueAt: '2026-11-27 18:00',
@@ -10399,8 +10630,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ? explanation.estimatedApproverName
       : explanation.ruleOwnerName;
     const nextStepLabel = needsException
-      ? `正在等待 ${nextHandlerName}（${explanation.estimatedApproverRole}）审批您的超标说明`
-      : `已进入财务快捷审核，由 ${nextHandlerName} 核验后安排打款`;
+      ? `正在等待 ${nextHandlerName}（${explanation.estimatedApproverRole}）审批您的例外说明`
+      : `已进入财务快捷审核，由 ${nextHandlerName} 核验后安排打款${
+          safeAdvanceOffset > 0
+            ? `（冲销借款 ¥${safeAdvanceOffset.toLocaleString()}，实付 ¥${netPayableAmount.toLocaleString()}）`
+            : ''
+        }`;
 
     setState((prev) => ({
       ...prev,
@@ -10410,14 +10645,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             e.id === targetEvent.id ? { ...e, status: 'reimbursing', hasGeneratedExpenses: true } : e
           ),
       invoices: [...createdInvoices, ...prev.invoices],
-      expenseItems: [newItem, ...prev.expenseItems],
+      expenseItems: [...createdItems, ...prev.expenseItems],
       transactions: draft.sourceTransactionId
         ? prev.transactions.map((t) =>
             t.id === draft.sourceTransactionId
               ? {
                   ...t,
                   businessEventId: targetEvent.id,
-                  expenseItemId: itemId,
+                  expenseItemId: itemId1,
                   invoiceId: primaryInvoice?.id || t.invoiceId,
                   matchStatus: 'matched',
                 }
@@ -10439,10 +10674,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         {
           id: `ntf-g-next-${nowNum}`,
-          title: needsException ? `新超标例外审批：${reimbCode}` : `新员工报销待审核：${reimbCode}`,
+          title: needsException ? `新例外审批：${reimbCode}` : `新员工报销待审核：${reimbCode}`,
           description: needsException
-            ? `${emp.name} 提交 ¥${draft.amount.toLocaleString()} 超标准报销（说明：${draft.exceptionReason.trim()}），请审批`
-            : `${emp.name} 通过引导报销提交 ¥${draft.amount.toLocaleString()}（低风险直通候选）`,
+            ? `${emp.name} 提交 ¥${draft.amount.toLocaleString()} 例外报销（说明：${draft.exceptionReason.trim()}），请审批`
+            : `${emp.name} 通过引导报销提交 ¥${draft.amount.toLocaleString()}${
+                extraAuditNotes.length > 0 ? `（${extraAuditNotes.join('，')}）` : '（低风险直通候选）'
+              }`,
           targetPage: needsException ? 'mgr-approvals' : 'fin-audit',
           targetRole: needsException ? 'manager' : 'finance',
           createdAt: '刚刚',
@@ -10454,9 +10691,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       auditLogs: appendAudit(
         prev,
         '员工引导报销',
-        needsException ? '提交超标准例外报销' : '极简引导提交正常报销',
+        needsException ? '提交超标准/事后例外报销' : '极简引导提交正常报销',
         reimbCode,
-        `${emp.name} 提交「${newReimb.title}」¥${draft.amount.toLocaleString()}，关联事件 ${targetEvent.code}，已冻结制度快照 ${frozenSnapshot.snapshotId}`
+        `${emp.name} 提交「${newReimb.title}」¥${draft.amount.toLocaleString()}，关联事件 ${targetEvent.code}，已冻结制度快照 ${frozenSnapshot.snapshotId}${
+          extraAuditNotes.length > 0 ? `（${extraAuditNotes.join('；')}）` : ''
+        }`
       ),
     }));
 
@@ -10635,6 +10874,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         logout,
         switchRole,
         setActivePage,
+        setEmployeeUiMode,
+        setEnterpriseGovernanceMode,
         markNotificationRead,
         resetDemoData,
         loadDemoScenario,

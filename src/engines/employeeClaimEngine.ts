@@ -1,11 +1,16 @@
+import { getGovernanceProfile } from '../data/governanceModes';
 import {
   Budget,
   BusinessEvent,
   Employee,
+  EnterpriseGovernanceMode,
   ExpenseCategory,
   ExpensePolicy,
+  ExpenseRequest,
   Invoice,
   PlatformState,
+  Project,
+  ProjectAllocation,
   RuleEvaluationItem,
   Transaction,
 } from '../types/domain';
@@ -75,6 +80,21 @@ export interface GuidedExpenseDraft {
   exceptionReason: string;
   confidenceNote: string;
   minimalQuestions: MinimalFollowUpQuestion[];
+  // V1.4 渐进披露专业能力字段（默认折叠关闭，按需或由治理模式/自然语言自动展开）
+  expenseRequestId?: string;
+  soePostHocException?: boolean; // 国企模式下无事前申请时，选择事后补单例外路径
+  projectId?: string;
+  enableInvoiceSplit?: boolean;
+  splitSecondAmount?: number;
+  splitSecondCategoryId?: string;
+  splitSecondNote?: string;
+  enableProjectAllocation?: boolean;
+  projectAllocations?: ProjectAllocation[];
+  enableAdvanceOffset?: boolean;
+  advanceOffsetAmount?: number;
+  mncComplianceConfirmed?: boolean;
+  mncExternalOrgTitle?: string;
+  autoExpandedReasons?: string[];
 }
 
 export interface MatchedPolicyCitation {
@@ -107,10 +127,17 @@ export interface GuidedRuleExplanation {
     id: string;
     label: string;
     whyRequired: string;
-    actionType: 'upload_invoice' | 'fill_guest_list';
+    actionType:
+      | 'upload_invoice'
+      | 'fill_guest_list'
+      | 'select_request'
+      | 'select_project'
+      | 'confirm_mnc_compliance';
   }[];
   nextStepText: string;
   alternativeAdvice?: string;
+  governanceNotice?: string;
+  availableBudgetAmount?: number;
   matchedCitations: MatchedPolicyCitation[];
   ruleOwnerName: string;
   ruleOwnerId: string;
@@ -322,7 +349,7 @@ function inferCategoryId(text: string): string {
   if (/打车|滴滴|出租车|网约车|地铁|公交|市内交通|专车|快车|高德打车/.test(text)) return 'cat-local-trans';
   if (/酒店|住宿|宾馆|民宿|房费|入住|大酒店|全季|亚朵|汉庭/.test(text)) return 'cat-hotel';
   if (/机票|航班|高铁|动车|火车票|铁路|飞往/.test(text)) return 'cat-flight';
-  if (/招待|请客户吃饭|商务宴请|客户晚宴|客户午宴|茶歇接待/.test(text)) return 'cat-hospitality';
+  if (/招待|请.{0,14}客户.{0,6}(?:吃饭|用餐|午餐|晚餐|聚餐|喝茶|咖啡)|商务宴请|客户晚宴|客户午宴|宴请|茶歇接待/.test(text)) return 'cat-hospitality';
   if (/工作餐|餐补|盒饭|快餐|午餐|晚餐|早餐|吃饭/.test(text)) return 'cat-meal';
   if (/办公|耗材|打印|文具|京东|翻页笔|资料装订|快递/.test(text)) return 'cat-office';
   if (/会议|培训|峰会|论坛|会场|报名费|参会/.test(text)) return 'cat-conference';
@@ -500,9 +527,36 @@ export function parseEmployeeExpenseInput(params: {
   selectedTransaction?: Transaction;
   employee: Employee;
   businessEvents: BusinessEvent[];
+  expenseRequests?: ExpenseRequest[];
+  projects?: Project[];
+  governanceMode?: EnterpriseGovernanceMode;
+  presetExpenseRequestId?: string;
+  presetEnableAdvanceOffset?: boolean;
 }): GuidedExpenseDraft {
-  const { rawInput, inputMethod, uploadedVouchers = [], selectedTransaction, employee, businessEvents } = params;
+  const {
+    rawInput,
+    inputMethod,
+    uploadedVouchers = [],
+    selectedTransaction,
+    employee,
+    businessEvents,
+    expenseRequests = [],
+    projects = [],
+    presetExpenseRequestId,
+    presetEnableAdvanceOffset,
+  } = params;
   const text = rawInput.trim();
+
+  const findApprovedRequestForEvent = (eventId?: string) => {
+    if (presetExpenseRequestId) {
+      const presetReq = expenseRequests.find((r) => r.id === presetExpenseRequestId);
+      if (presetReq) return presetReq;
+    }
+    if (!eventId) return undefined;
+    return expenseRequests.find(
+      (r) => r.businessEventId === eventId && r.status === 'approved'
+    );
+  };
 
   // 若员工选择了一条已有消费记录导入
   if (selectedTransaction) {
@@ -516,6 +570,7 @@ export function parseEmployeeExpenseInput(params: {
     const matchedEvt =
       businessEvents.find((e) => e.id === selectedTransaction.businessEventId) ||
       matchExistingBusinessEvent(businessEvents, employee.id, city, selectedTransaction.merchant);
+    const matchedReq = findApprovedRequestForEvent(matchedEvt?.id);
     const hasInvoice = Boolean(selectedTransaction.invoiceId || uploadedVouchers.length > 0);
     const base: Omit<GuidedExpenseDraft, 'minimalQuestions'> = {
       rawInput: text || `导入消费记录：${selectedTransaction.merchant} ¥${selectedTransaction.amount}`,
@@ -543,6 +598,12 @@ export function parseEmployeeExpenseInput(params: {
       confidenceNote: isCorpCard
         ? '已识别为公司卡/企业账户直接支付的消费'
         : '已从您的消费记录中自动带入金额、时间与商户',
+      expenseRequestId: matchedReq?.id,
+      projectId: matchedReq?.projectId || matchedEvt?.projectId,
+      enableAdvanceOffset: Boolean(presetEnableAdvanceOffset),
+      advanceOffsetAmount: presetEnableAdvanceOffset
+        ? Math.min(selectedTransaction.amount, employee.advanceBalance || 0)
+        : 0,
     };
     return { ...base, minimalQuestions: buildMinimalQuestions(base) };
   }
@@ -575,12 +636,91 @@ export function parseEmployeeExpenseInput(params: {
   const { quantity, unitLabel } = inferQuantity(text, categoryId);
   const merchant = uploadedVouchers[0]?.sellerName || inferMerchant(text, categoryId, city);
   const plainPurpose = inferPlainPurpose(text, city, categoryId);
+
+  const presetReq = presetExpenseRequestId
+    ? expenseRequests.find((r) => r.id === presetExpenseRequestId)
+    : undefined;
   const matchedEvt =
-    !isPersonalExpense && !isUncoveredExpense
+    presetReq
+      ? businessEvents.find((e) => e.id === presetReq.businessEventId)
+      : !isPersonalExpense && !isUncoveredExpense
       ? matchExistingBusinessEvent(businessEvents, employee.id, city, text)
       : undefined;
+  const matchedReq = presetReq || findApprovedRequestForEvent(matchedEvt?.id);
 
-  // 判断是否有发票/凭证：明确说“没发票/还没开/忘记开/没有凭证”为 false；上传了文件或明确说“有发票/已取得发票/开了发票”为 true
+  // V1.4 自然语言渐进披露意图解析（一票拆多笔 / 多项目分摊 / 冲销借款 / 项目匹配）
+  const autoExpandedReasons: string[] = [];
+
+  // 1) 一票拆多笔识别
+  const splitExplicitMatch =
+    text.match(/拆出\s*(\d+(?:\.\d{1,2})?)\s*元/) ||
+    text.match(/其中\s*(\d+(?:\.\d{1,2})?)\s*元(?:是|为)?(?:早餐|餐饮|会议|交通|停车|办公)/);
+  const wantsSplit = Boolean(splitExplicitMatch) || /一票拆|拆票|拆成两笔|拆分明细|含早/.test(text);
+  const enableInvoiceSplit = wantsSplit && parsedAmount > 50 && !isPersonalExpense && !isUncoveredExpense;
+  let splitSecondAmount: number | undefined;
+  let splitSecondCategoryId: string | undefined;
+  let splitSecondNote: string | undefined;
+  if (enableInvoiceSplit) {
+    const rawSplit = splitExplicitMatch ? Number(splitExplicitMatch[1]) : Math.min(180, Math.round(parsedAmount * 0.25));
+    splitSecondAmount = rawSplit > 0 && rawSplit < parsedAmount ? rawSplit : Math.round(parsedAmount * 0.25);
+    splitSecondCategoryId = /早餐|餐饮|工作餐|午饭|晚饭/.test(text)
+      ? 'cat-meal'
+      : /会议|会场/.test(text)
+      ? 'cat-conference'
+      : /打车|交通|停车/.test(text)
+      ? 'cat-local-trans'
+      : categoryId === 'cat-hotel'
+      ? 'cat-meal'
+      : 'cat-local-trans';
+    splitSecondNote = /早餐|含早/.test(text) ? '同票拆分：住宿含早/工作餐明细' : '同票拆分附带费用明细';
+    autoExpandedReasons.push('识别到同票拆分意图，已自动展开「一票拆多笔」');
+  }
+
+  // 2) 项目识别与多项目分摊识别
+  const matchedProjByText = projects.find(
+    (p) => text.includes(p.code) || text.includes(p.name) || (p.customerName && text.includes(p.customerName))
+  );
+  const resolvedProjectId = matchedProjByText?.id || matchedReq?.projectId || matchedEvt?.projectId;
+
+  const allocRatioMatch = text.match(/(\d{1,2})\s*[%％]?\s*(?:\/|／|和|与|、|:|：)\s*(\d{1,2})\s*[%％]?/);
+  const wantsMultiAlloc =
+    !isPersonalExpense &&
+    !isUncoveredExpense &&
+    (/分摊|两个项目|多项目|各承担/.test(text) || Boolean(allocRatioMatch));
+  let enableProjectAllocation = false;
+  let projectAllocations: ProjectAllocation[] | undefined;
+  if (wantsMultiAlloc && projects.length >= 2) {
+    enableProjectAllocation = true;
+    let r1 = 60;
+    if (allocRatioMatch) {
+      const a = Number(allocRatioMatch[1]);
+      const b = Number(allocRatioMatch[2]);
+      if (a > 0 && b > 0 && a + b === 100) r1 = a;
+    }
+    const r2 = 100 - r1;
+    const p1 = resolvedProjectId || projects[0].id;
+    const p2 = projects.find((p) => p.id !== p1)?.id || projects[1].id;
+    const a1 = Number(((parsedAmount * r1) / 100).toFixed(2));
+    const a2 = Number((parsedAmount - a1).toFixed(2));
+    projectAllocations = [
+      { projectId: p1, ratio: r1, amount: a1 },
+      { projectId: p2, ratio: r2, amount: a2 },
+    ];
+    autoExpandedReasons.push(`识别到多项目分摊意图（${r1}% / ${r2}%），已自动展开分摊比例`);
+  }
+
+  // 3) 借款冲销识别
+  const wantsAdvanceOffset =
+    Boolean(presetEnableAdvanceOffset) || /冲销|抵扣借款|冲借款|冲备用金|扣借款/.test(text);
+  const enableAdvanceOffset = wantsAdvanceOffset && (employee.advanceBalance || 0) > 0;
+  const advanceOffsetAmount = enableAdvanceOffset
+    ? Number(Math.min(parsedAmount, employee.advanceBalance || 0).toFixed(2))
+    : 0;
+  if (enableAdvanceOffset) {
+    autoExpandedReasons.push('已自动开启个人借款冲销');
+  }
+
+  // 判断是否有发票/凭证
   const explicitlyNoInvoice = /没(?:有|来得及|拿|开)?(?:电子)?发票|未(?:取得|开具)发票|无发票|忘(?:了|记)开发票|暂缺发票/.test(
     text
   );
@@ -588,7 +728,6 @@ export function parseEmployeeExpenseInput(params: {
     text
   );
 
-  // 若用户文字说“已取得发票”但未实际上传文件，自动生成一张对应的电子发票摘要（可随时替换为真实文件）
   let effectiveVouchers = [...uploadedVouchers];
   const hasInvoice = !explicitlyNoInvoice && (effectiveVouchers.length > 0 || explicitlyHasInvoice);
   if (hasInvoice && effectiveVouchers.length === 0 && parsedAmount > 0 && !isPersonalExpense) {
@@ -614,10 +753,10 @@ export function parseEmployeeExpenseInput(params: {
     rawInput: text,
     inputMethod,
     plainTitle,
-    plainPurpose,
+    plainPurpose: plainPurpose || (presetReq ? `${presetReq.title}相关报销` : ''),
     amount: parsedAmount,
     incurredDate,
-    city,
+    city: presetReq?.destinationCity || city,
     merchant,
     categoryId,
     categoryPlainName,
@@ -641,6 +780,17 @@ export function parseEmployeeExpenseInput(params: {
       : undefined,
     exceptionReason: '',
     confidenceNote,
+    expenseRequestId: matchedReq?.id,
+    projectId: resolvedProjectId,
+    enableInvoiceSplit,
+    splitSecondAmount,
+    splitSecondCategoryId,
+    splitSecondNote,
+    enableProjectAllocation,
+    projectAllocations,
+    enableAdvanceOffset,
+    advanceOffsetAmount,
+    autoExpandedReasons: autoExpandedReasons.length > 0 ? autoExpandedReasons : undefined,
   };
 
   return {
@@ -703,12 +853,22 @@ export function evaluateGuidedEmployeeClaim(
     state.employees.find((e) => e.role === 'manager') ||
     financeRuleOwner;
 
-  const budget = findBudgetForEmployee(state.budgets, employee);
+  const govProfile = getGovernanceProfile(state.enterpriseGovernanceMode);
+  const linkedReq = draft.expenseRequestId
+    ? state.expenseRequests.find((r) => r.id === draft.expenseRequestId)
+    : undefined;
+  const budget =
+    (linkedReq ? state.budgets.find((b) => b.id === linkedReq.budgetId) : undefined) ||
+    findBudgetForEmployee(state.budgets, employee);
   const availableBudget = budget
     ? Math.max(0, budget.totalAmount - budget.reservedAmount - budget.usedAmount)
     : 999999;
   const isOverBudget = draft.amount > availableBudget;
-  const budgetSummary = isOverBudget
+  const budgetSummary = govProfile.showAvailableBudgetToEmployee
+    ? isOverBudget
+      ? `部门可用预算余量 ¥${availableBudget.toLocaleString()}，不足以覆盖本次 ¥${draft.amount.toLocaleString()}`
+      : `部门可用预算余量 ¥${availableBudget.toLocaleString()}（预算充足）`
+    : isOverBudget
     ? '所属部门当前可用额度不足，提交后需要额外审批确认'
     : '所属部门当前费用额度充足';
 
@@ -784,9 +944,18 @@ export function evaluateGuidedEmployeeClaim(
     };
   }
 
-  // 2. 调用真实确定性规则引擎 ruleEngine.ts
+  // 2. 调用真实确定性规则引擎 ruleEngine.ts（若启用一票拆多笔，主费用标准按拆后主明细金额核验）
   const dupInvoice = findDuplicateInvoiceNumber(state.invoices, draft.vouchers);
   const category = state.categories.find((c) => c.id === draft.categoryId);
+  const hasValidSplit = Boolean(
+    draft.enableInvoiceSplit &&
+      draft.splitSecondAmount &&
+      draft.splitSecondAmount > 0 &&
+      draft.splitSecondAmount < draft.amount
+  );
+  const primaryEvalAmount = hasValidSplit
+    ? Number((draft.amount - (draft.splitSecondAmount || 0)).toFixed(2))
+    : draft.amount;
 
   const sim = evaluatePoliciesForContext(state.policies, {
     legalEntityId: employee.legalEntityId,
@@ -794,7 +963,7 @@ export function evaluateGuidedEmployeeClaim(
     jobLevel: employee.jobLevel,
     categoryId: draft.categoryId,
     departmentId: employee.departmentId,
-    totalAmount: draft.amount,
+    totalAmount: primaryEvalAmount,
     quantity: Math.max(1, draft.quantity),
     unitLabel: draft.unitLabel,
     overBudget: isOverBudget,
@@ -909,10 +1078,57 @@ export function evaluateGuidedEmployeeClaim(
     });
   }
 
+  // V1.4 企业治理模式前置必控项（严格区分流程前置管控与真实金额制度，绝不编造金额标准）
+  const needsSoePreRequest =
+    govProfile.requirePreSpendRequestForTravel &&
+    (['cat-hotel', 'cat-flight', 'cat-hospitality'].includes(draft.categoryId) || draft.amount >= 500) &&
+    !draft.expenseRequestId &&
+    !draft.soePostHocException;
+  if (needsSoePreRequest) {
+    missingMaterials.push({
+      id: 'mat-soe-request',
+      label: '关联已审批的事前费用申请（国企强控要求）',
+      whyRequired:
+        '当前企业处于「国企强控模式」，差旅、招待及 500 元以上支出实行先批后花；请关联已批准的事前申请，若确系紧急未提前申请，也可勾选「无事前申请，走事后补单例外审批」。',
+      actionType: 'select_request',
+    });
+  }
+
+  const hasValidProjectAllocation = Boolean(
+    draft.enableProjectAllocation &&
+      draft.projectAllocations &&
+      draft.projectAllocations.length >= 2 &&
+      Math.round(draft.projectAllocations.reduce((s, p) => s + p.ratio, 0)) === 100
+  );
+  if (govProfile.requireProjectOrCostCenter && !draft.projectId && !hasValidProjectAllocation) {
+    missingMaterials.push({
+      id: 'mat-mnc-project',
+      label: '归属核算项目 / WBS（外企合规要求）',
+      whyRequired:
+        '当前企业处于「外企全球合规模式」，每笔费用必须明确归属核算项目/WBS 或启用多项目比例分摊，以便进入成本中心核算。',
+      actionType: 'select_project',
+    });
+  }
+
+  if (
+    govProfile.requireMncComplianceDeclaration &&
+    draft.categoryId === 'cat-hospitality' &&
+    !draft.mncComplianceConfirmed
+  ) {
+    missingMaterials.push({
+      id: 'mat-mnc-fcpa',
+      label: '反商业贿赂（FCPA）外部招待合规声明确认',
+      whyRequired:
+        '当前企业处于「外企全球合规模式」，涉及外部客户商务招待须确认无政府公职人员不当利益输送并登记外部机构职务。',
+      actionType: 'confirm_mnc_compliance',
+    });
+  }
+
   if (missingMaterials.length > 0) {
     const invPolicy = state.policies.find((p) => p.code === 'RULE-CAT-INV' && p.status === 'active');
     const enrichedCitations = [...citations];
     if (
+      !draft.hasInvoice &&
       invPolicy &&
       !enrichedCitations.some((c) => c.policyId === invPolicy.id)
     ) {
@@ -935,15 +1151,20 @@ export function evaluateGuidedEmployeeClaim(
       canSubmit: false,
       requiresExceptionReason: false,
       needsRuleOwnerEscalation: false,
-      headline: '这笔费用可以报销，但还差一份必要材料',
-      subheadline: '补齐下方材料后即可直接进入提交确认，不需要重新填写',
+      headline:
+        missingMaterials.length === 1 && missingMaterials[0].actionType !== 'upload_invoice'
+          ? `按当前「${govProfile.shortLabel}」管控要求，还差 1 项必填确认`
+          : '这笔费用可以报销，但还差必要材料或合规项',
+      subheadline: '在下方直接补齐即可立刻放行，不需要返回重填整张单据',
       canReimburseLabel: '补充材料后可报销',
       companyStandardSummary:
-        enrichedCitations[0]?.standardText || '费用性质合规，须附有效电子发票或凭证',
-      actualSummary: `¥${draft.amount.toLocaleString()} · 缺少 ${missingMaterials.map((m) => m.label.split('（')[0]).join('、')}`,
-      whyExplanation: `您提交的「${draft.categoryPlainName}」（¥${draft.amount.toLocaleString()}）本身属于公司允许的工作费用，但根据公司制度《${enrichedCitations[0]?.policyName || '费用类别与合规发票必填规则'}》（${enrichedCitations[0]?.version || 'v1.3'}），缺少必要凭证时暂时无法进入审核打款。`,
+        enrichedCitations[0]?.standardText || '费用性质合规，须满足票据与企业治理前置要求',
+      actualSummary: `¥${draft.amount.toLocaleString()} · 待补 ${missingMaterials.map((m) => m.label.split('（')[0]).join('、')}`,
+      whyExplanation: `您提交的「${draft.categoryPlainName}」（¥${draft.amount.toLocaleString()}）属于允许申报的工作费用，但尚缺少必需材料或「${govProfile.shortLabel}」管控要求的关联项，补齐后即可立即进入下一步。`,
       missingMaterials,
-      nextStepText: '直接在下方上传电子发票（或补填说明），系统会立刻重新检查并放行',
+      nextStepText: '直接在下方完成补传或勾选，系统会实时重新检查并放行',
+      governanceNotice: govProfile.id !== 'agile_private' ? govProfile.employeePolicyHint : undefined,
+      availableBudgetAmount: availableBudget,
       matchedCitations: enrichedCitations,
       ruleOwnerName: financeRuleOwner.name,
       ruleOwnerId: financeRuleOwner.id,
@@ -955,49 +1176,61 @@ export function evaluateGuidedEmployeeClaim(
     };
   }
 
-  // 5. Path C：超出公司标准（或超预算 / 触发例外审批）
+  // 5. Path C：超出公司标准（或超预算 / 国企无事前申请事后补单例外）
   const exceptionItem = effectiveResults.find(
     (r) => r.triggered && (r.action === 'require_exception' || r.action === 'warn')
   );
-  if (exceptionItem) {
-    const matchedPol = state.policies.find((p) => p.id === exceptionItem.policyId);
-    const unitAmt = draft.quantity > 0 ? draft.amount / draft.quantity : draft.amount;
+  const isSoePostHocOnly =
+    !exceptionItem && Boolean(govProfile.requirePreSpendRequestForTravel && draft.soePostHocException && !draft.expenseRequestId);
+
+  if (exceptionItem || isSoePostHocOnly) {
+    const matchedPol = exceptionItem ? state.policies.find((p) => p.id === exceptionItem.policyId) : undefined;
+    const unitAmt = draft.quantity > 0 ? primaryEvalAmount / draft.quantity : primaryEvalAmount;
     const isPerUnit =
       matchedPol?.limitUnit && !['单', '笔', '年'].includes(matchedPol.limitUnit);
     const limitVal = matchedPol?.limitAmount;
     const overage =
       limitVal !== undefined
-        ? Math.max(0, Math.round(((isPerUnit ? unitAmt : draft.amount) - limitVal) * 100) / 100)
+        ? Math.max(0, Math.round(((isPerUnit ? unitAmt : primaryEvalAmount) - limitVal) * 100) / 100)
         : undefined;
     const overageUnit = isPerUnit ? matchedPol?.limitUnit : '单';
 
-    const stdSummary =
-      limitVal !== undefined
-        ? `¥${limitVal.toLocaleString()}/${matchedPol?.limitUnit || '单'}`
-        : exceptionItem.thresholdText;
-    const actSummary =
-      isPerUnit && matchedPol?.limitUnit
-        ? `¥${Math.round(unitAmt).toLocaleString()}/${matchedPol.limitUnit}（共 ¥${draft.amount.toLocaleString()}）`
-        : `¥${draft.amount.toLocaleString()}`;
+    const stdSummary = isSoePostHocOnly
+      ? '国企强控模式：先批后花（无事前申请须走事后例外审批）'
+      : limitVal !== undefined
+      ? `¥${limitVal.toLocaleString()}/${matchedPol?.limitUnit || '单'}`
+      : exceptionItem?.thresholdText || '需满足公司费用标准';
+    const actSummary = isSoePostHocOnly
+      ? `¥${draft.amount.toLocaleString()}（未关联事前申请，事后补单）`
+      : isPerUnit && matchedPol?.limitUnit
+      ? `¥${Math.round(unitAmt).toLocaleString()}/${matchedPol.limitUnit}（${hasValidSplit ? `同票拆后主明细 ¥${primaryEvalAmount.toLocaleString()}` : `共 ¥${draft.amount.toLocaleString()}`}）`
+      : `¥${primaryEvalAmount.toLocaleString()}`;
 
     return {
       outcome: 'C_OVER_STANDARD',
       canSubmit: true,
       requiresExceptionReason: true,
       needsRuleOwnerEscalation: false,
-      headline:
-        overage !== undefined && overage > 0
-          ? `这笔费用超出公司标准 ¥${overage.toLocaleString()}${overageUnit && overageUnit !== '单' ? `/${overageUnit}` : ''}，需要说明原因后由主管审批`
-          : '这笔费用触发了公司特殊审核标准，需要补充说明原因',
-      subheadline: `公司对您的适用标准为 ${stdSummary}，填写实际超标原因即可继续发起例外审批`,
-      canReimburseLabel: '超标准，可申请例外报销',
+      headline: isSoePostHocOnly
+        ? '您选择了国企事后补单路径，需要填写未提前申请原因后由主管审批'
+        : overage !== undefined && overage > 0
+        ? `这笔费用超出公司标准 ¥${overage.toLocaleString()}${overageUnit && overageUnit !== '单' ? `/${overageUnit}` : ''}，需要说明原因后由主管审批`
+        : '这笔费用触发了公司特殊审核标准，需要补充说明原因',
+      subheadline: isSoePostHocOnly
+        ? '说明紧急出差或未能提前走事前审批的客观原因，即可发起例外审批'
+        : `公司对您的适用标准为 ${stdSummary}，填写实际超标原因即可继续发起例外审批`,
+      canReimburseLabel: isSoePostHocOnly ? '事后补单，需例外审批' : '超标准，可申请例外报销',
       companyStandardSummary: stdSummary,
       actualSummary: actSummary,
       overageAmount: overage,
       overageUnit,
-      whyExplanation: `根据《${exceptionItem.policyName}》（${exceptionItem.policyVersion} · 生效日 ${exceptionItem.effectiveDate}），您所在职级（${employee.jobLevel}）在${draft.city}的${draft.categoryPlainName}标准为 ${stdSummary}。本次实际发生 ${actSummary}${overage ? `，超出标准 ¥${overage.toLocaleString()}` : ''}。按公司规则，这类情况不会直接拒绝，只需说明客观原因（例如旺季满房、靠近客户现场等），由 ${directManager.name}（${directManager.title}）审批通过后即可报销。`,
+      whyExplanation: isSoePostHocOnly
+        ? `当前企业运行在「国企强控模式」，要求大额及差旅费用先批后花。您选择了无事前申请的事后补单路径，填写客观原因后将由 ${directManager.name}（${directManager.title}）例外审批后进入财务复核。`
+        : `根据《${exceptionItem!.policyName}》（${exceptionItem!.policyVersion} · 生效日 ${exceptionItem!.effectiveDate}），您所在职级（${employee.jobLevel}）在${draft.city}的${draft.categoryPlainName}标准为 ${stdSummary}。本次实际发生 ${actSummary}${overage ? `，超出标准 ¥${overage.toLocaleString()}` : ''}。按公司规则，这类情况不会直接拒绝，只需说明客观原因（例如旺季满房、靠近客户现场等），由 ${directManager.name}（${directManager.title}）审批通过后即可报销。`,
       missingMaterials: [],
-      nextStepText: `在下方填写超标原因后进入下一步，提交后将自动发送给 ${directManager.name} 审批`,
+      nextStepText: `在下方填写例外原因后进入下一步，提交后将自动发送给 ${directManager.name} 审批`,
+      governanceNotice: govProfile.id !== 'agile_private' ? govProfile.employeePolicyHint : undefined,
+      availableBudgetAmount: availableBudget,
       matchedCitations: citations,
       ruleOwnerName: financeRuleOwner.name,
       ruleOwnerId: financeRuleOwner.id,
@@ -1009,11 +1242,14 @@ export function evaluateGuidedEmployeeClaim(
     };
   }
 
-  // 6. 检查是否真的有命中的有效规则；若没有任何一条业务标准覆盖（极少数自定义费用），按诚实原则兜底检查类别
+  // 6. 全部通过：Path A
   const primaryPassCitation = citations[0];
   const standardText = primaryPassCitation
     ? primaryPassCitation.standardText
     : `${draft.categoryPlainName}按实凭合规发票报销`;
+  const splitNoteText = hasValidSplit
+    ? `（已按同票拆分为主明细 ¥${primaryEvalAmount.toLocaleString()} + 附带明细 ¥${(draft.splitSecondAmount || 0).toLocaleString()}，主明细符合标准）`
+    : '';
 
   return {
     outcome: 'A_PASS',
@@ -1021,15 +1257,17 @@ export function evaluateGuidedEmployeeClaim(
     requiresExceptionReason: false,
     needsRuleOwnerEscalation: false,
     headline: '这笔费用完全符合公司标准，可以直接报销',
-    subheadline: '金额未超标、凭证齐全、部门额度充足，确认后即可提交审核并打款',
+    subheadline: '金额未超标、凭证与合规项齐全、预算充足，确认后即可提交审核并打款',
     canReimburseLabel: '可以正常报销',
     companyStandardSummary: standardText,
-    actualSummary: `¥${draft.amount.toLocaleString()}（发票已齐全）`,
+    actualSummary: `¥${draft.amount.toLocaleString()}（发票已齐全${hasValidSplit ? ' · 一票拆2笔' : ''}）`,
     whyExplanation: primaryPassCitation
-      ? `您提交的「${draft.categoryPlainName}」实际花费 ¥${draft.amount.toLocaleString()}，符合公司现行《${primaryPassCitation.policyName}》（${primaryPassCitation.version}，标准：${primaryPassCitation.standardText}），且已关联有效电子发票，预计将进入低风险快捷审核通道。`
-      : `该笔「${draft.categoryPlainName}」花费 ¥${draft.amount.toLocaleString()}，凭有效电子发票且在部门可用额度内，可直接进入财务审核。`,
+      ? `您提交的「${draft.categoryPlainName}」实际花费 ¥${draft.amount.toLocaleString()}${splitNoteText}，符合公司现行《${primaryPassCitation.policyName}》（${primaryPassCitation.version}，标准：${primaryPassCitation.standardText}），且已满足当前「${govProfile.shortLabel}」管控要求，预计将进入低风险快捷审核通道。`
+      : `该笔「${draft.categoryPlainName}」花费 ¥${draft.amount.toLocaleString()}${splitNoteText}，凭有效电子发票且满足「${govProfile.shortLabel}」要求，可直接进入财务审核。`,
     missingMaterials: [],
-    nextStepText: `点击“确认报销信息”核对 5 项关键内容即可提交，预计由 ${financeRuleOwner.name}（财务审核）快速处理`,
+    nextStepText: `点击“确认报销信息”核对关键内容即可提交，预计由 ${financeRuleOwner.name}（财务审核）快速处理`,
+    governanceNotice: govProfile.id !== 'agile_private' ? govProfile.employeePolicyHint : undefined,
+    availableBudgetAmount: availableBudget,
     matchedCitations: citations,
     ruleOwnerName: financeRuleOwner.name,
     ruleOwnerId: financeRuleOwner.id,
@@ -1207,6 +1445,7 @@ export function answerEmployeePolicyQuestion(
   employee: Employee
 ): PolicyQaReply {
   const q = question.trim();
+  const govProfile = getGovernanceProfile(state.enterpriseGovernanceMode);
   const financeOwner =
     state.employees.find((e) => e.role === 'finance') ||
     state.employees.find((e) => e.id === 'emp-03') ||
@@ -1214,6 +1453,11 @@ export function answerEmployeePolicyQuestion(
   const activePolicies = state.policies.filter((p) => p.status === 'active');
   const nowStr = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const replyId = `qa-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+
+  const govKeyStandard = {
+    label: '当前企业治理模式',
+    value: `${govProfile.shortLabel}（${govProfile.tagline}）`,
+  };
 
   const toCitation = (p: ExpensePolicy) => ({
     policyId: p.id,
@@ -1240,10 +1484,12 @@ export function answerEmployeePolicyQuestion(
       answerParagraphs: [
         '公司信用卡、虚拟卡或企业支付账户的消费已由公司直接与发卡行结算，不会也不允许再次打款到您的个人银行卡。',
         '如果系统提示该笔消费缺少发票或事由，您只需在“首页 → 我需要处理”或“我的费用 → 消费记录”中补传电子发票或确认用途即可。',
+        govProfile.employeePolicyHint,
       ],
       keyStandards: [
         { label: '结算方式', value: '公司统一还款，不重复给个人打款' },
         { label: '员工需要做什么', value: '确认业务用途 / 按提示补传电子发票' },
+        govKeyStandard,
       ],
       citations: cardPols.slice(0, 2).map(toCitation),
       canJumpToClaim: false,
@@ -1262,11 +1508,15 @@ export function answerEmployeePolicyQuestion(
   if (detectedAmount > 0 || hasPersonalKw || hasUncoveredKw || hasConflictKw) {
     // 问句里如果未说“没发票”且带金额试算，默认按“已取得发票”试算公司标准是否超标（若问句明确提到没发票则按缺材料提示）
     const mentionsNoInv = /没(?:有|开|拿)?发票|无发票|暂缺发票/.test(q);
+    const mentionsNoPreReq = /没(?:有|提|走)?(?:事前)?申请|先花后报|事后补单/.test(q);
     const draft = parseEmployeeExpenseInput({
       rawInput: q,
       inputMethod: 'text',
       employee,
       businessEvents: state.businessEvents,
+      expenseRequests: state.expenseRequests,
+      projects: state.projects,
+      governanceMode: state.enterpriseGovernanceMode,
     });
     if (!mentionsNoInv && detectedAmount > 0 && !hasPersonalKw && !hasUncoveredKw) {
       draft.hasInvoice = true;
@@ -1274,6 +1524,18 @@ export function answerEmployeePolicyQuestion(
     if (detectedAmount === 0 && !hasPersonalKw && !hasUncoveredKw) {
       draft.amount = 100;
     }
+    // 纯标准试算问句中，避免因未填表选事前申请/项目/外企声明而把金额超标结论掩盖为缺材料
+    if (!mentionsNoPreReq && govProfile.requirePreSpendRequestForTravel && !draft.expenseRequestId) {
+      const anyApprovedReq = state.expenseRequests.find((r) => r.status === 'approved');
+      draft.expenseRequestId = anyApprovedReq?.id || 'qa-simulated-pre-req';
+    }
+    if (govProfile.requireProjectOrCostCenter && !draft.projectId && state.projects[0]) {
+      draft.projectId = state.projects[0].id;
+    }
+    if (govProfile.requireMncComplianceDeclaration) {
+      draft.mncComplianceConfirmed = true;
+    }
+
     const exp = evaluateGuidedEmployeeClaim(draft, state, employee);
 
     const toneMap: Record<GuidedRuleOutcome, PolicyQaReply['tone']> = {
@@ -1294,6 +1556,7 @@ export function answerEmployeePolicyQuestion(
       answerParagraphs: [
         exp.whyExplanation,
         exp.alternativeAdvice ? exp.alternativeAdvice : `下一步建议：${exp.nextStepText}`,
+        govProfile.employeePolicyHint,
       ],
       keyStandards: [
         { label: `您当前的适用标准（${employee.jobLevel}）`, value: exp.companyStandardSummary },
@@ -1302,6 +1565,7 @@ export function answerEmployeePolicyQuestion(
           ? [{ label: '超出标准部分', value: `¥${exp.overageAmount.toLocaleString()}` }]
           : []),
         { label: '预计审批/审核人', value: `${exp.estimatedApproverName}（${exp.estimatedApproverRole}）` },
+        govKeyStandard,
       ],
       citations: exp.matchedCitations.map((c) => ({
         policyId: c.policyId,
@@ -1432,7 +1696,7 @@ export function answerEmployeePolicyQuestion(
       { label: '必传发票门槛', value: `单笔 > ¥${invPol?.limitAmount ?? 200}（且同一票号全公司防重）` },
       { label: '支持格式', value: '数电票 PDF / XML / OFD / 电子行程单图片' }
     );
-  } else if (/大额|审批|总监|cfo|副总裁|多久|流程/.test(q)) {
+  } else if (/大额|审批|总监|cfo|副总裁|多久|流程|事前|国企|民企|外企|模式/.test(q)) {
     const escPol = activePolicies.find((p) => p.policyType === 'over_limit_approval');
     if (escPol) matchedPols.push(escPol);
     headline = `常规合规报销直通财务审核，单笔超过 ¥${(escPol?.limitAmount ?? 15000).toLocaleString()} 或超标时才需要升级审批`;
@@ -1472,6 +1736,9 @@ export function answerEmployeePolicyQuestion(
         inputMethod: 'text',
         employee,
         businessEvents: state.businessEvents,
+        expenseRequests: state.expenseRequests,
+        projects: state.projects,
+        governanceMode: state.enterpriseGovernanceMode,
       });
       fallbackDraft.isUncoveredExpense = true;
       fallbackDraft.uncoveredTopicLabel = q.slice(0, 24);
@@ -1489,6 +1756,7 @@ export function answerEmployeePolicyQuestion(
         keyStandards: [
           { label: '检索范围', value: `当前生效的 ${activePolicies.length} 条公司制度` },
           { label: '规则负责人', value: `${financeOwner.name}（${financeOwner.title}）` },
+          govKeyStandard,
         ],
         citations: [],
         canJumpToClaim: false,
@@ -1500,6 +1768,9 @@ export function answerEmployeePolicyQuestion(
       };
     }
   }
+
+  paragraphs.push(govProfile.employeePolicyHint);
+  keyStandards.push(govKeyStandard);
 
   return {
     id: replyId,

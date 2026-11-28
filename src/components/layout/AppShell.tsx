@@ -40,8 +40,9 @@ import {
   X,
 } from 'lucide-react';
 import { DEMO_SCENARIOS } from '../../data/demoScenarios';
+import { GOVERNANCE_MODE_LIST, getGovernanceProfile } from '../../data/governanceModes';
 import { usePlatform } from '../../store/PlatformContext';
-import { NavSection, PageId, UserRole } from '../../types/domain';
+import { EnterpriseGovernanceMode, NavSection, PageId, UserRole } from '../../types/domain';
 import { formatCNY } from '../ui/CommonUI';
 
 interface MenuItemDef {
@@ -75,6 +76,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     state,
     switchRole,
     setActivePage,
+    setEmployeeUiMode,
+    setEnterpriseGovernanceMode,
     markNotificationRead,
     openTraceModal,
     resetDemoData,
@@ -123,32 +126,67 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const menuGroups: MenuGroupDef[] = useMemo(
     () => [
       ...(state.currentRole === 'employee'
-        ? [
-            {
-              section: 'employee' as NavSection,
-              title: '我的报销',
-              roles: ['employee'] as UserRole[],
-              items: [
-                { id: 'emp-home' as PageId, label: '首页', icon: Home },
-                { id: 'emp-claim' as PageId, label: '我要报销', icon: PlusCircle },
-                { id: 'emp-expenses' as PageId, label: '我的费用', icon: Receipt },
-                {
-                  id: 'emp-messages' as PageId,
-                  label: '我的消息',
-                  icon: Bell,
-                  badgeCount: employeeUnreadCount,
-                },
-              ],
-            },
-            {
-              section: 'employee' as NavSection,
-              title: '帮助与参考（可选）',
-              roles: ['employee'] as UserRole[],
-              items: [
-                { id: 'emp-policy-help' as PageId, label: '公司制度查询', icon: BookOpen },
-              ],
-            },
-          ]
+        ? state.employeeUiMode === 'pro'
+          ? [
+              {
+                section: 'employee' as NavSection,
+                title: '极简引导与问答',
+                roles: ['employee'] as UserRole[],
+                items: [
+                  { id: 'emp-home' as PageId, label: '员工首页', icon: Home },
+                  { id: 'emp-claim' as PageId, label: '我要报销', icon: PlusCircle },
+                  { id: 'emp-expenses' as PageId, label: '我的费用', icon: Receipt },
+                  {
+                    id: 'emp-messages' as PageId,
+                    label: '我的消息',
+                    icon: Bell,
+                    badgeCount: employeeUnreadCount,
+                  },
+                  { id: 'emp-policy-help' as PageId, label: 'AI 制度问答', icon: BookOpen },
+                ],
+              },
+              {
+                section: 'employee' as NavSection,
+                title: '专业工作台（完整能力）',
+                roles: ['employee'] as UserRole[],
+                items: [
+                  { id: 'emp-events' as PageId, label: '业务事件', icon: Briefcase },
+                  { id: 'emp-requests' as PageId, label: '费用申请', icon: FileText },
+                  { id: 'emp-transactions' as PageId, label: '我的消费', icon: CreditCard },
+                  { id: 'emp-reimbursements' as PageId, label: '报销明细台账', icon: Receipt },
+                  { id: 'emp-advances' as PageId, label: '垫付与备用金', icon: Wallet, badgeCount: openAdvancesCount },
+                  { id: 'emp-todos' as PageId, label: '我的待办', icon: ListChecks, badgeCount: empTodoCount },
+                  { id: 'emp-invoices' as PageId, label: '电子凭证中心', icon: FileCheck2 },
+                  { id: 'emp-ai' as PageId, label: 'AI 费用助手', icon: Sparkles },
+                ],
+              },
+            ]
+          : [
+              {
+                section: 'employee' as NavSection,
+                title: '我的报销',
+                roles: ['employee'] as UserRole[],
+                items: [
+                  { id: 'emp-home' as PageId, label: '首页', icon: Home },
+                  { id: 'emp-claim' as PageId, label: '我要报销', icon: PlusCircle },
+                  { id: 'emp-expenses' as PageId, label: '我的费用', icon: Receipt },
+                  {
+                    id: 'emp-messages' as PageId,
+                    label: '我的消息',
+                    icon: Bell,
+                    badgeCount: employeeUnreadCount,
+                  },
+                ],
+              },
+              {
+                section: 'employee' as NavSection,
+                title: '帮助与问答（可选）',
+                roles: ['employee'] as UserRole[],
+                items: [
+                  { id: 'emp-policy-help' as PageId, label: 'AI 制度问答', icon: BookOpen },
+                ],
+              },
+            ]
         : [
             {
               section: 'employee' as NavSection,
@@ -223,6 +261,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     ],
     [
       state.currentRole,
+      state.employeeUiMode,
       employeeUnreadCount,
       openAdvancesCount,
       empTodoCount,
@@ -300,7 +339,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           title: r.title,
           meta: `${formatCNY(r.totalAmount)} · ${r.status}`,
           onClick: () => {
-            setActivePage(state.currentRole === 'finance' ? 'fin-audit' : 'emp-reimbursements');
+            setActivePage(
+              state.currentRole === 'finance'
+                ? 'fin-audit'
+                : state.currentRole === 'employee' && state.employeeUiMode === 'minimal'
+                ? 'emp-expenses'
+                : 'emp-reimbursements'
+            );
             setSearchOpen(false);
           },
         })
@@ -337,7 +382,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           title: i.sellerName,
           meta: `${formatCNY(i.totalAmount)} · ${i.issueDate}`,
           onClick: () => {
-            setActivePage(state.currentRole === 'finance' ? 'fin-invoices' : 'emp-invoices');
+            setActivePage(
+              state.currentRole === 'finance'
+                ? 'fin-invoices'
+                : state.currentRole === 'employee' && state.employeeUiMode === 'minimal'
+                ? 'emp-expenses'
+                : 'emp-invoices'
+            );
             setSearchOpen(false);
           },
         })
@@ -392,6 +443,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     ? DEMO_SCENARIOS.find((s) => s.id === state.activeDemoScenarioId) || null
     : null;
 
+  const activeGovProfile = getGovernanceProfile(state.enterpriseGovernanceMode);
+
   const SidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200">
       <div className="h-14 px-5 flex items-center justify-between border-b border-slate-200 shrink-0">
@@ -400,7 +453,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           className="text-left min-w-0"
         >
           <div className="text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
-            云枢智费 · EEMP V1.2
+            云枢智费 · EEMP V1.4
           </div>
           <div className="text-[11px] text-slate-500 truncate">{state.enterpriseName}</div>
         </button>
@@ -412,6 +465,39 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {state.currentRole === 'employee' && (
+        <div className="px-3 pt-3 pb-1 shrink-0">
+          <div
+            role="group"
+            aria-label="员工端视图模式"
+            className="grid grid-cols-2 gap-0.5 rounded-md bg-slate-100 p-0.5 border border-slate-200/80"
+          >
+            <button
+              type="button"
+              onClick={() => setEmployeeUiMode('minimal')}
+              className={`px-2 py-1.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                state.employeeUiMode === 'minimal'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              极简模式
+            </button>
+            <button
+              type="button"
+              onClick={() => setEmployeeUiMode('pro')}
+              className={`px-2 py-1.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                state.employeeUiMode === 'pro'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              专业工作台
+            </button>
+          </div>
+        </div>
+      )}
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {visibleGroups.map((group) => (
@@ -531,18 +617,40 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {/* Global Search Trigger */}
             <button
               onClick={() => setSearchOpen(true)}
-              className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
             >
               <Search className="w-3.5 h-3.5 text-slate-400" />
-              <span className="hidden md:inline">搜索事件、单号、发票、规则...</span>
+              <span className="hidden xl:inline">搜索单号、发票、规则...</span>
             </button>
 
+            {/* Enterprise Governance Mode Quick Switcher (民企敏捷 / 国企强控 / 外企合规) */}
+            <div
+              className="flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-md shrink-0"
+              title={`当前企业治理模式：${activeGovProfile.name} — ${activeGovProfile.tagline}`}
+            >
+              <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <select
+                value={state.enterpriseGovernanceMode}
+                onChange={(e) =>
+                  setEnterpriseGovernanceMode(e.target.value as EnterpriseGovernanceMode)
+                }
+                aria-label="切换企业治理模式"
+                className="bg-transparent text-xs font-medium text-slate-800 outline-none cursor-pointer whitespace-nowrap"
+              >
+                {GOVERNANCE_MODE_LIST.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Role Switcher Segmented Bar */}
-            <div className="hidden sm:flex items-center p-0.5 bg-slate-100 rounded-md border border-slate-200/80">
+            <div className="hidden sm:flex items-center p-0.5 bg-slate-100 rounded-md border border-slate-200/80 shrink-0">
               {ROLE_OPTIONS.map((opt) => {
                 const active = state.currentRole === opt.role;
                 return (

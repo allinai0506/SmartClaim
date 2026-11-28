@@ -14,6 +14,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { getGovernanceProfile } from '../../data/governanceModes';
 import {
   GUIDED_DEMO_SCENARIOS,
   mapReimbursementToConsumerProgress,
@@ -28,6 +29,7 @@ export const EmployeeMinimalHome: React.FC = () => {
     state,
     startGuidedClaim,
     setActivePage,
+    setEmployeeUiMode,
     attachMatchedSimulatedInvoice,
     attachInvoiceToCardTransaction,
   } = usePlatform();
@@ -185,6 +187,48 @@ export const EmployeeMinimalHome: React.FC = () => {
     [myEscalations, selectedTicketId]
   );
 
+  // V1.4 按需浮现的个人轻提示（仅当存在未核销借款 / 已批待报销事前申请 / 国企强控预算余量时显示）
+  const govProfile = getGovernanceProfile(state.enterpriseGovernanceMode);
+  const openAdvanceTotal = useMemo(
+    () =>
+      state.employeeAdvances
+        .filter(
+          (a) =>
+            a.employeeId === currentEmployee.id &&
+            a.remainingAmount > 0 &&
+            a.status !== 'settled'
+        )
+        .reduce((sum, a) => sum + a.remainingAmount, 0),
+    [state.employeeAdvances, currentEmployee.id]
+  );
+
+  const approvedPendingRequests = useMemo(
+    () =>
+      state.expenseRequests.filter(
+        (r) => r.applicantId === currentEmployee.id && r.status === 'approved'
+      ),
+    [state.expenseRequests, currentEmployee.id]
+  );
+
+  const deptBudget = useMemo(
+    () =>
+      state.budgets.find(
+        (b) => b.dimension === 'department' && b.departmentId === currentEmployee.departmentId
+      ) ||
+      state.budgets.find(
+        (b) => b.dimension === 'legal_entity' && b.legalEntityId === currentEmployee.legalEntityId
+      ),
+    [state.budgets, currentEmployee.departmentId, currentEmployee.legalEntityId]
+  );
+  const deptAvailableBudget = deptBudget
+    ? Math.max(0, deptBudget.totalAmount - deptBudget.reservedAmount - deptBudget.usedAmount)
+    : null;
+
+  const hasContextStrip =
+    openAdvanceTotal > 0 ||
+    approvedPendingRequests.length > 0 ||
+    (govProfile.showAvailableBudgetToEmployee && deptAvailableBudget !== null);
+
   const handleStartWithText = () => {
     startGuidedClaim({ text: quickText.trim() || undefined });
   };
@@ -231,13 +275,23 @@ export const EmployeeMinimalHome: React.FC = () => {
             不用背制度，也不用填复杂表单——告诉系统花了什么钱，我们来判断怎么报销。
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setActivePage('emp-policy-help')}
-          className="text-xs font-medium text-slate-500 underline-offset-4 hover:text-slate-800 hover:underline"
-        >
-          查看公司费用标准（无需提前阅读）
-        </button>
+        <div className="flex items-center gap-3 text-xs text-slate-500">
+          <button
+            type="button"
+            onClick={() => setActivePage('emp-policy-help')}
+            className="font-medium text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline"
+          >
+            AI 制度问答
+          </button>
+          <span className="text-slate-300">·</span>
+          <button
+            type="button"
+            onClick={() => setEmployeeUiMode('pro')}
+            className="font-medium text-blue-600 underline-offset-4 hover:text-blue-800 hover:underline"
+          >
+            需要复杂台账？切换专业工作台
+          </button>
+        </div>
       </div>
 
       {/* 区域一：我要报销（主入口焦点区） */}
@@ -356,6 +410,68 @@ export const EmployeeMinimalHome: React.FC = () => {
           ))}
         </div>
       </section>
+
+      {/* V1.4 按需浮现的个人轻提示条（无重型 KPI 墙；仅在存在真实待核销借款/已批申请/国企强控预算时出现） */}
+      {hasContextStrip && (
+        <section
+          aria-label="与本次报销相关的个人提醒"
+          className="rounded-xl border border-slate-200 bg-white divide-y sm:divide-y-0 sm:divide-x divide-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center"
+        >
+          {openAdvanceTotal > 0 && (
+            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3 text-xs">
+              <div className="min-w-0">
+                <div className="text-slate-500">未核销个人借款</div>
+                <div className="mt-0.5 text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                  ¥{openAdvanceTotal.toLocaleString()}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => startGuidedClaim({ enableAdvanceOffset: true })}
+                className="shrink-0 font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap"
+              >
+                报销时一键冲销 →
+              </button>
+            </div>
+          )}
+
+          {approvedPendingRequests.length > 0 && (
+            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3 text-xs">
+              <div className="min-w-0">
+                <div className="text-slate-500">
+                  已批准的事前申请（{approvedPendingRequests.length} 笔可用）
+                </div>
+                <div className="mt-0.5 truncate text-sm font-medium text-slate-900">
+                  {approvedPendingRequests[0].title}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  startGuidedClaim({ expenseRequestId: approvedPendingRequests[0].id })
+                }
+                className="shrink-0 font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap"
+              >
+                按此申请报销 →
+              </button>
+            </div>
+          )}
+
+          {govProfile.showAvailableBudgetToEmployee && deptAvailableBudget !== null && (
+            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3 text-xs">
+              <div className="min-w-0">
+                <div className="text-slate-500">
+                  部门可用预算余量（{govProfile.shortLabel}）
+                </div>
+                <div className="mt-0.5 text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                  ¥{deptAvailableBudget.toLocaleString()}
+                </div>
+              </div>
+              <span className="shrink-0 text-[11px] text-slate-400">事前立项控额</span>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 区域二：我需要处理（仅展示真正需要员工本人行动的事项） */}
       <section aria-label="我需要处理" className="space-y-3">

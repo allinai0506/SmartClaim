@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { getGovernanceProfile } from '../../data/governanceModes';
 import {
   POLICY_QA_SUGGESTIONS,
   PolicyQaReply,
@@ -139,6 +140,11 @@ export const EmployeeMyExpensesPage: React.FC = () => {
                     <div className="text-base font-semibold text-slate-900 tabular-nums">
                       ¥{r.totalAmount.toLocaleString()}
                     </div>
+                    {r.advanceOffsetAmount > 0 && (
+                      <div className="text-[11px] text-blue-700 tabular-nums">
+                        冲借款 ¥{r.advanceOffsetAmount.toLocaleString()} · 实付 ¥{r.netPayableAmount.toLocaleString()}
+                      </div>
+                    )}
                     <div className="text-xs text-slate-400 tabular-nums">
                       {r.submittedAt.slice(0, 10)}
                     </div>
@@ -465,8 +471,9 @@ export const EmployeePolicyHelpPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-semibold text-slate-900">AI 制度问答</h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            直接用日常语言提问，系统按您的职级（{currentEmployee.jobLevel}）和所属主体（
-            {currentLegalEntity?.name || state.enterpriseName}）实时查真实生效制度作答。
+            直接用日常语言提问，系统按您的职级（{currentEmployee.jobLevel}）、所属主体（
+            {currentLegalEntity?.name || state.enterpriseName}）及当前企业模式（
+            {getGovernanceProfile(state.enterpriseGovernanceMode).shortLabel}）实时查真实生效制度作答。
           </p>
         </div>
         <button

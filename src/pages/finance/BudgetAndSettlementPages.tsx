@@ -612,10 +612,14 @@ export const AccountingPage: React.FC = () => {
   const [splitSecondProjectId, setSplitSecondProjectId] = useState<string>('');
   const [primaryRatio, setPrimaryRatio] = useState<number>(100);
 
-  // 切换或首次载入待制证单据时，自动同步默认冲销金额为 min(员工借款余额, 报销总额)
+  // 切换或首次载入待制证单据时，优先承接员工报销时勾选的冲销借款额，否则默认 min(员工借款余额, 报销总额)
   useEffect(() => {
-    setOffsetAmount(maxOffset);
-  }, [activeRbm?.id, maxOffset]);
+    const preferredOffset =
+      activeRbm && activeRbm.advanceOffsetAmount > 0
+        ? Math.min(activeRbm.advanceOffsetAmount, maxOffset)
+        : maxOffset;
+    setOffsetAmount(preferredOffset);
+  }, [activeRbm?.id, activeRbm?.advanceOffsetAmount, maxOffset]);
 
   const isOverOffset = offsetAmount < 0 || offsetAmount > maxOffset + 0.01;
   const clampedOffset = Math.min(Math.max(0, offsetAmount), maxOffset);

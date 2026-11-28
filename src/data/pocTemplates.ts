@@ -22,6 +22,7 @@ export const POC_PRESET_TEMPLATES: PocConfig[] = [
   {
     id: 'poc-sme-tech',
     templateType: 'sme_tech',
+    governanceMode: 'agile_private',
     enterpriseName: '星火云智科技有限公司',
     industry: 'AI 与云计算软件（约 120 人）',
     description: '扁平组织架构、单一法人主体，高频发生研发软件订阅、客户拜访差旅与小额办公费用，强调敏捷直通与成本透明。',
@@ -108,6 +109,7 @@ export const POC_PRESET_TEMPLATES: PocConfig[] = [
   {
     id: 'poc-multi-entity',
     templateType: 'multi_entity_group',
+    governanceMode: 'strict_soe',
     enterpriseName: '华鼎实业控股集团',
     industry: '跨区域制造与科技集团（约 1,800 人）',
     description: '多法人主体分账核算，北京/上海子公司执行差异化住宿与招待标准，大额费用执行多级总监 + 财务 + CFO 审批。',
@@ -175,6 +177,7 @@ export const POC_PRESET_TEMPLATES: PocConfig[] = [
   {
     id: 'poc-project-service',
     templateType: 'project_service',
+    governanceMode: 'global_mnc',
     enterpriseName: '致远管理咨询合伙企业',
     industry: '专业咨询与项目交付服务（约 450 人）',
     description: '以客户交付项目为核心成本单元，高频跨城驻场、多项目费用分摊、严格项目预算刚性封顶与客户招待证据管控。',
@@ -828,6 +831,8 @@ export function buildStateFromPocConfig(config: PocConfig): PlatformState {
 
   return {
     enterpriseName: config.enterpriseName,
+    enterpriseGovernanceMode: config.governanceMode || 'agile_private',
+    employeeUiMode: 'minimal',
     activeDemoScenarioId: null,
     activePocProfileId: config.id,
     pocApprovalConfig: config.approvalRules,
