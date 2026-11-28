@@ -1,10 +1,12 @@
 import { CITY_TIER_MAP } from '../data/masterData';
 import {
   Budget,
+  BusinessEvent,
   Employee,
   ExpenseCategory,
   ExpenseItem,
   ExpensePolicy,
+  FraudRiskSignal,
   Invoice,
   JobLevel,
   PaymentInstrumentType,
@@ -16,7 +18,15 @@ import {
   RiskLevel,
   RuleEvaluationItem,
   SpendMode,
+  Transaction,
 } from '../types/domain';
+import {
+  analyzeReimbursementFraudSignals,
+  getItemReimbursableAmount,
+  getReimbursableAmount,
+  hasBlockingOrHighFraudRisk,
+  round2,
+} from './fraudDetectionEngine';
 
 export interface RuleEvaluationContext {
   legalEntityId?: string;
@@ -69,7 +79,13 @@ export interface ReimbursementIssue {
   itemId?: string;
   itemCode?: string;
   categoryName: string;
-  type: 'over_standard' | 'over_budget' | 'duplicate_invoice' | 'missing_material' | 'high_amount';
+  type:
+    | 'over_standard'
+    | 'over_budget'
+    | 'duplicate_invoice'
+    | 'missing_material'
+    | 'high_amount'
+    | 'fraud_risk';
   severity: 'warning' | 'exception_required' | 'block';
   policyCode: string;
   policyName: string;
@@ -89,6 +105,9 @@ export interface ReimbursementCheckReport {
   issues: ReimbursementIssue[];
   evaluations: RuleEvaluationItem[];
   conflicts: PolicyConflictResolution[];
+  fraudSignals?: FraudRiskSignal[];
+  reimbursableAmount?: number;
+  employeeCoPayAmount?: number;
   usedSnapshot?: PolicySnapshot;
   isUsingLockedSnapshot: boolean;
   budgetImpact: {
@@ -743,6 +762,11 @@ export function checkReimbursementCompliance(params: {
   invoices: Invoice[];
   reimbursement?: Reimbursement;
   forceLatestPolicies?: boolean; // 供财务“按最新制度试算对比”使用，默认严格遵守单据提交时锁定的历史快照
+  allItems?: ExpenseItem[];
+  allEvents?: BusinessEvent[];
+  allEmployees?: Employee[];
+  allTransactions?: Transaction[];
+  managerApprovalThreshold?: number;
 }): ReimbursementCheckReport {
   const {
     items,
@@ -754,6 +778,11 @@ export function checkReimbursementCompliance(params: {
     invoices,
     reimbursement,
     forceLatestPolicies = false,
+    allItems,
+    allEvents,
+    allEmployees,
+    allTransactions,
+    managerApprovalThreshold,
   } = params;
 
   const isLockedNonDraft =
@@ -769,13 +798,26 @@ export function checkReimbursementCompliance(params: {
     ? reimbursement!.policySnapshot!.evaluationDate
     : items[0]?.incurredDate || reimbursement?.policySnapshot?.evaluationDate || '2026-11-25';
 
-  const totalAmount = items.reduce((sum, i) => sum + i.amount, 0);
+  const totalAmount = round2(items.reduce((sum, i) => sum + i.amount, 0));
+  const employeeCoPayAmount =
+    reimbursement && typeof reimbursement.employeeCoPayAmount === 'number'
+      ? round2(Math.max(0, Math.min(totalAmount, reimbursement.employeeCoPayAmount)))
+      : round2(items.reduce((sum, i) => sum + (i.employeeCoPayAmount || 0), 0));
+  const reimbursableAmount = reimbursement
+    ? getReimbursableAmount({
+        totalAmount,
+        employeeCoPayAmount,
+        reimbursableAmount: reimbursement.reimbursableAmount,
+      })
+    : round2(totalAmount - employeeCoPayAmount);
+
   const availableBefore = budget
     ? budget.totalAmount - budget.reservedAmount - budget.usedAmount
     : 999999;
   const effectiveAvailable = availableBefore + requestReservedAmount;
-  const overBudgetAmount = Math.max(0, totalAmount - effectiveAvailable);
-  const isOverBudget = budget ? totalAmount > effectiveAvailable : false;
+  // 财务守恒：企业预算校验一律以企业实际承担金额（reimbursableAmount）为基准，严禁将员工自付差额计入企业预算占用
+  const overBudgetAmount = round2(Math.max(0, reimbursableAmount - effectiveAvailable));
+  const isOverBudget = budget ? reimbursableAmount > effectiveAvailable + 0.001 : false;
 
   const issues: ReimbursementIssue[] = [];
   const allEvaluations: RuleEvaluationItem[] = [];
@@ -784,6 +826,12 @@ export function checkReimbursementCompliance(params: {
   for (const item of items) {
     const cat = categories.find((c) => c.id === item.categoryId);
     const inv = invoices.find((i) => i.id === item.invoiceId);
+    const itemEnterpriseAmt =
+      item.employeeCoPayAmount && item.employeeCoPayAmount > 0
+        ? getItemReimbursableAmount(item)
+        : reimbursement?.coPayAccepted && employeeCoPayAmount > 0 && items.length === 1
+        ? reimbursableAmount
+        : item.amount;
 
     const duplicateInv = inv
       ? invoices.find(
@@ -808,7 +856,7 @@ export function checkReimbursementCompliance(params: {
       jobLevel: employee.jobLevel,
       categoryId: item.categoryId,
       departmentId: item.departmentId,
-      totalAmount: item.amount,
+      totalAmount: itemEnterpriseAmt,
       quantity: item.quantity,
       unitLabel: item.unitLabel,
       overBudget: false,
@@ -1007,7 +1055,7 @@ export function checkReimbursementCompliance(params: {
   const highAmtPolicy = effectivePolicies.find(
     (p) => p.policyType === 'over_limit_approval' && p.status === 'active'
   );
-  if (highAmtPolicy?.limitAmount && totalAmount > highAmtPolicy.limitAmount) {
+  if (highAmtPolicy?.limitAmount && reimbursableAmount > highAmtPolicy.limitAmount) {
     issues.push({
       id: 'iss-high-amt',
       categoryName: '大额单据升级',
@@ -1016,29 +1064,83 @@ export function checkReimbursementCompliance(params: {
       policyCode: highAmtPolicy.code,
       policyName: highAmtPolicy.name,
       policyVersion: highAmtPolicy.version,
-      message: `报销总额 ¥${totalAmount.toLocaleString()} 超过大额升级门槛 ¥${highAmtPolicy.limitAmount.toLocaleString()}`,
+      message: `企业承担报销额 ¥${reimbursableAmount.toLocaleString()} 超过大额升级门槛 ¥${highAmtPolicy.limitAmount.toLocaleString()}`,
       fixGuidance: '大额单据将自动触发总监及 CFO 双重审批，请确保附齐合同、会议纪要等佐证材料。',
       canApplyException: true,
     });
   }
 
+  // V1.5 AI 假票与明细级风控特征层交叉扫描（高风险/阻断信号强制锁死自动与批量审批）
+  const linkedInvoices = items
+    .map((it) => invoices.find((inv) => inv.id === it.invoiceId))
+    .filter((inv): inv is Invoice => Boolean(inv));
+  const computedFraudSignals = analyzeReimbursementFraudSignals({
+    reimbursement,
+    items,
+    invoices: linkedInvoices,
+    allInvoices: invoices,
+    allItems: allItems || items,
+    allEvents: allEvents || [],
+    allEmployees: allEmployees || [employee],
+    allTransactions: allTransactions || [],
+    managerApprovalThreshold,
+  });
+  const mergedFraudSignals: FraudRiskSignal[] = [...computedFraudSignals];
+  if (reimbursement?.fraudSignals) {
+    for (const storedSig of reimbursement.fraudSignals) {
+      if (!mergedFraudSignals.some((s) => s.code === storedSig.code && s.evidenceField === storedSig.evidenceField)) {
+        mergedFraudSignals.push(storedSig);
+      }
+    }
+  }
+
+  for (const sig of mergedFraudSignals) {
+    if (sig.severity === 'info') continue;
+    issues.push({
+      id: `iss-fraud-${sig.id}`,
+      categoryName: '反欺诈风控引擎',
+      type: 'fraud_risk',
+      severity:
+        sig.severity === 'block'
+          ? 'block'
+          : sig.severity === 'high'
+          ? 'exception_required'
+          : 'warning',
+      policyCode: sig.code,
+      policyName: sig.title,
+      message: sig.detail,
+      fixGuidance: sig.suggestedAction,
+      canApplyException: false,
+    });
+  }
+
+  const hasCriticalFraud = hasBlockingOrHighFraudRisk(mergedFraudSignals);
   const isBlocked = issues.some((i) => i.severity === 'block');
   const requiresExceptionApproval = issues.some((i) => i.severity === 'exception_required');
   const hasDuplicate = issues.some((i) => i.type === 'duplicate_invoice');
 
   let riskLevel: RiskLevel = 'low';
-  if (hasDuplicate || isOverBudget || issues.filter((i) => i.severity !== 'warning').length >= 2) {
+  if (
+    hasCriticalFraud ||
+    hasDuplicate ||
+    isOverBudget ||
+    issues.filter((i) => i.severity !== 'warning').length >= 2
+  ) {
     riskLevel = 'high';
   } else if (issues.length > 0) {
     riskLevel = 'medium';
   }
 
   const isAutoPassCandidate =
-    !isBlocked && !requiresExceptionApproval && issues.length === 0 && totalAmount <= 15000;
+    !hasCriticalFraud &&
+    !isBlocked &&
+    !requiresExceptionApproval &&
+    issues.length === 0 &&
+    reimbursableAmount <= 15000;
 
   return {
     reimbursementId: reimbursement?.id,
-    canDirectSubmit: !isBlocked && !requiresExceptionApproval,
+    canDirectSubmit: !isBlocked && !requiresExceptionApproval && !hasCriticalFraud,
     requiresExceptionApproval,
     isBlocked,
     riskLevel,
@@ -1046,6 +1148,9 @@ export function checkReimbursementCompliance(params: {
     issues,
     evaluations: allEvaluations,
     conflicts: allConflicts,
+    fraudSignals: mergedFraudSignals,
+    reimbursableAmount,
+    employeeCoPayAmount,
     usedSnapshot: isLockedNonDraft ? reimbursement?.policySnapshot : undefined,
     isUsingLockedSnapshot: isLockedNonDraft,
     budgetImpact: {
@@ -1053,7 +1158,7 @@ export function checkReimbursementCompliance(params: {
       totalBudget: budget?.totalAmount || 0,
       availableBefore,
       requestReserved: requestReservedAmount,
-      reimbursementAmount: totalAmount,
+      reimbursementAmount: reimbursableAmount,
       overBudgetAmount,
       isOverBudget,
     },

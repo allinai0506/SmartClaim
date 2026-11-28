@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CheckSquare,
   Clock,
   Forward,
   GitBranch,
   ShieldAlert,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -20,28 +22,176 @@ import {
 import { MetricStrip, PageHeader, StatusLabel, formatCNY } from '../../components/ui/CommonUI';
 import { BudgetProgressBar } from '../../components/ui/BudgetProgressBar';
 import { DepartmentBudgetUtilization } from '../../components/charts/DepartmentBudgetUtilization';
+import {
+  analyzeReimbursementFraudSignals,
+  getFraudSummary,
+  getReimbursableAmount,
+} from '../../engines/fraudDetectionEngine';
+import { evaluateManagerBatchEligibility } from '../../engines/v15WorkflowHelpers';
 import { usePlatform } from '../../store/PlatformContext';
 
 export const ManagerApprovalsPage: React.FC = () => {
-  const { state, decideApproval, openTraceModal } = usePlatform();
+  const { state, decideApproval, batchApproveManagerReimbursements, openTraceModal } = usePlatform();
 
-  const [tab, setTab] = useState<'pending' | 'done'>('pending');
+  const [tab, setTab] = useState<'pending' | 'low_risk' | 'done'>('pending');
   const [scopeFilter, setScopeFilter] = useState<'mine' | 'all'>('all');
   const [selectedId, setSelectedId] = useState<string>(
     state.approvals.find((a) => a.status === 'pending')?.id || state.approvals[0]?.id || ''
   );
   const [comment, setComment] = useState('');
   const [delegateId, setDelegateId] = useState('emp-09');
+  const [selectedBatchRbmIds, setSelectedBatchRbmIds] = useState<string[]>([]);
+  const [batchComment, setBatchComment] = useState('');
+  const [batchBanner, setBatchBanner] = useState<{
+    approvedCount: number;
+    skipped: Array<{ id: string; code: string; reason: string }>;
+  } | null>(null);
 
   const scopedApprovals =
     scopeFilter === 'mine'
       ? state.approvals.filter((a) => a.approverId === state.currentUserId)
       : state.approvals;
 
-  const list = scopedApprovals.filter((a) =>
-    tab === 'pending' ? a.status === 'pending' : a.status !== 'pending'
+  // 为每条待审批单据计算批量审批资格、可用预算与反欺诈摘要
+  const approvalMetaMap = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        rbm?: (typeof state.reimbursements)[number];
+        budgetName?: string;
+        projectLabel?: string;
+        budgetAvail?: number;
+        isOverBudget: boolean;
+        coPayAmount: number;
+        enterpriseAmount: number;
+        fraudSignals: ReturnType<typeof analyzeReimbursementFraudSignals>;
+        fraudSummary: ReturnType<typeof getFraudSummary>;
+        batchEligibility: { eligible: boolean; reason?: string };
+      }
+    >();
+
+    scopedApprovals.forEach((apr) => {
+      const rbm =
+        apr.targetType === 'reimbursement' || apr.targetType === 'exception_approval'
+          ? state.reimbursements.find((r) => r.id === apr.targetId)
+          : undefined;
+      const req =
+        apr.targetType === 'expense_request'
+          ? state.expenseRequests.find((r) => r.id === apr.targetId)
+          : undefined;
+      const contract =
+        apr.targetType === 'purchase_contract'
+          ? state.purchaseContracts.find((c) => c.id === apr.targetId)
+          : undefined;
+      const saas =
+        apr.targetType === 'saas_renewal' || apr.targetType === 'saas_new'
+          ? state.saasSubscriptions.find((s) => s.id === apr.targetId)
+          : undefined;
+
+      const budgetId = rbm?.budgetId || req?.budgetId || contract?.budgetId || saas?.budgetId;
+      const budget = state.budgets.find((b) => b.id === budgetId);
+      const projectId = rbm?.projectId || req?.projectId || contract?.projectId || saas?.projectId;
+      const project = state.projects.find((p) => p.id === projectId);
+      const budgetAvail = budget
+        ? budget.totalAmount - budget.reservedAmount - budget.usedAmount
+        : undefined;
+
+      const rbmItems = rbm
+        ? state.expenseItems.filter((i) => rbm.expenseItemIds.includes(i.id))
+        : [];
+      const rbmInvoices = rbm
+        ? state.invoices.filter((inv) => rbmItems.some((i) => i.invoiceId === inv.id))
+        : [];
+      const fraudSignals = rbm
+        ? analyzeReimbursementFraudSignals({
+            reimbursement: rbm,
+            items: rbmItems,
+            invoices: rbmInvoices,
+            allInvoices: state.invoices,
+            allItems: state.expenseItems,
+            allEvents: state.businessEvents,
+            allEmployees: state.employees,
+            allTransactions: state.transactions,
+          })
+        : [];
+      const fraudSummary = getFraudSummary(fraudSignals);
+      const batchEligibility =
+        apr.status === 'pending' && rbm
+          ? evaluateManagerBatchEligibility(rbm, state)
+          : { eligible: false, reason: rbm ? '单据已处理' : '非个人报销审批单，请单笔确认' };
+
+      const coPayAmount = rbm?.employeeCoPayAmount || 0;
+      const enterpriseAmount = rbm
+        ? getReimbursableAmount(rbm)
+        : req?.totalEstimatedAmount ?? contract?.totalAmount ?? saas?.amount ?? 0;
+
+      map.set(apr.id, {
+        rbm,
+        budgetName: budget?.name,
+        projectLabel: project ? `${project.code} ${project.name}` : undefined,
+        budgetAvail,
+        isOverBudget: Boolean(rbm?.isOverBudget || (budgetAvail !== undefined && budgetAvail < 0)),
+        coPayAmount,
+        enterpriseAmount,
+        fraudSignals,
+        fraudSummary,
+        batchEligibility,
+      });
+    });
+
+    return map;
+  }, [scopedApprovals, state]);
+
+  const lowRiskPendingApprovals = useMemo(
+    () =>
+      scopedApprovals.filter(
+        (a) => a.status === 'pending' && approvalMetaMap.get(a.id)?.batchEligibility.eligible
+      ),
+    [scopedApprovals, approvalMetaMap]
   );
+
+  const list = scopedApprovals.filter((a) => {
+    if (tab === 'pending') return a.status === 'pending';
+    if (tab === 'low_risk') {
+      return a.status === 'pending' && Boolean(approvalMetaMap.get(a.id)?.batchEligibility.eligible);
+    }
+    return a.status !== 'pending';
+  });
   const activeApr = list.find((a) => a.id === selectedId) || list[0];
+
+  const eligibleRbmIds = useMemo(
+    () =>
+      lowRiskPendingApprovals
+        .map((a) => approvalMetaMap.get(a.id)?.rbm?.id)
+        .filter((id): id is string => Boolean(id)),
+    [lowRiskPendingApprovals, approvalMetaMap]
+  );
+
+  const toggleBatchSelect = (rbmId: string) => {
+    setSelectedBatchRbmIds((prev) =>
+      prev.includes(rbmId) ? prev.filter((id) => id !== rbmId) : [...prev, rbmId]
+    );
+  };
+
+  const handleToggleSelectAllLowRisk = () => {
+    if (
+      eligibleRbmIds.length > 0 &&
+      eligibleRbmIds.every((id) => selectedBatchRbmIds.includes(id))
+    ) {
+      setSelectedBatchRbmIds([]);
+    } else {
+      setSelectedBatchRbmIds(eligibleRbmIds);
+    }
+  };
+
+  const handleBatchApprove = () => {
+    const targets = selectedBatchRbmIds.length > 0 ? selectedBatchRbmIds : eligibleRbmIds;
+    if (targets.length === 0) return;
+    const res = batchApproveManagerReimbursements(targets, batchComment.trim() || undefined);
+    setBatchBanner({ approvedCount: res.approvedIds.length, skipped: res.skipped });
+    setSelectedBatchRbmIds([]);
+    setBatchComment('');
+  };
 
   const context = useMemo(() => {
     if (!activeApr) return null;
@@ -145,9 +295,35 @@ export const ManagerApprovalsPage: React.FC = () => {
       ? '存在超出标准费用项，需管理层依据业务产出做例外裁量'
       : '各项明细均在职级与城市费用标准内';
 
+    const rbmItems = rbm
+      ? state.expenseItems.filter((i) => rbm.expenseItemIds.includes(i.id))
+      : [];
+    const rbmInvoices = rbm
+      ? state.invoices.filter((inv) => rbmItems.some((i) => i.invoiceId === inv.id))
+      : [];
+    const fraudSignals = rbm
+      ? analyzeReimbursementFraudSignals({
+          reimbursement: rbm,
+          items: rbmItems,
+          invoices: rbmInvoices,
+          allInvoices: state.invoices,
+          allItems: state.expenseItems,
+          allEvents: state.businessEvents,
+          allEmployees: state.employees,
+          allTransactions: state.transactions,
+        })
+      : [];
+    const coPayAmount = rbm?.employeeCoPayAmount || 0;
+    const enterpriseAmount = rbm ? getReimbursableAmount(rbm) : amount;
+    const standardLimitTotal = rbmItems.reduce(
+      (s, i) => s + (i.standardLimitAmount ?? i.reimbursableAmount ?? i.amount),
+      0
+    );
+
     const riskWarnings = [
       rbm?.isOverBudget || isBudgetOverrun ? '超出部门可用预算' : '',
       rbm?.isOverStandard ? '命中差旅/招待超标例外规则' : '',
+      ...fraudSignals.map((f) => `[${f.code}] ${f.title}：${f.detail}`),
       cardTxn?.conflictDetail ? `企业卡风控冲突：${cardTxn.conflictDetail}` : '',
       saas?.pendingRenewal && saas.usageRatePct < 60
         ? `低利用率订阅预警（活跃率仅 ${saas.usageRatePct}%，低于 60% 阈值）`
@@ -167,6 +343,10 @@ export const ManagerApprovalsPage: React.FC = () => {
       budget,
       project,
       amount,
+      coPayAmount,
+      enterpriseAmount,
+      standardLimitTotal,
+      fraudSignals,
       avail,
       isAlreadyReserved,
       isBudgetOverrun,
@@ -204,15 +384,24 @@ export const ManagerApprovalsPage: React.FC = () => {
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md w-fit">
           <button
             onClick={() => setTab('pending')}
-            className={`px-3 py-1.5 text-xs font-medium rounded ${
+            className={`px-3 py-1.5 text-xs font-medium rounded transition-colors ${
               tab === 'pending' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
             }`}
           >
             待审批 ({scopedApprovals.filter((a) => a.status === 'pending').length})
           </button>
           <button
+            onClick={() => setTab('low_risk')}
+            className={`px-3 py-1.5 text-xs font-medium rounded transition-colors inline-flex items-center gap-1.5 ${
+              tab === 'low_risk' ? 'bg-white text-teal-800 shadow-xs' : 'text-slate-600'
+            }`}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-teal-600" />
+            <span>低风险合规单 ({lowRiskPendingApprovals.length} 笔)</span>
+          </button>
+          <button
             onClick={() => setTab('done')}
-            className={`px-3 py-1.5 text-xs font-medium rounded ${
+            className={`px-3 py-1.5 text-xs font-medium rounded transition-colors ${
               tab === 'done' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
             }`}
           >
@@ -223,7 +412,7 @@ export const ManagerApprovalsPage: React.FC = () => {
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md text-xs">
           <button
             onClick={() => setScopeFilter('mine')}
-            className={`px-2.5 py-1 rounded ${
+            className={`px-2.5 py-1 rounded transition-colors ${
               scopeFilter === 'mine' ? 'bg-white text-slate-900 font-medium shadow-xs' : 'text-slate-600'
             }`}
           >
@@ -231,7 +420,7 @@ export const ManagerApprovalsPage: React.FC = () => {
           </button>
           <button
             onClick={() => setScopeFilter('all')}
-            className={`px-2.5 py-1 rounded ${
+            className={`px-2.5 py-1 rounded transition-colors ${
               scopeFilter === 'all' ? 'bg-white text-slate-900 font-medium shadow-xs' : 'text-slate-600'
             }`}
           >
@@ -240,8 +429,79 @@ export const ManagerApprovalsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* 管理者低风险批量审批工具条（高危/假票/超标例外单强制禁用勾选） */}
+      {tab !== 'done' && (
+        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 font-medium">
+              <input
+                type="checkbox"
+                checked={
+                  eligibleRbmIds.length > 0 &&
+                  eligibleRbmIds.every((id) => selectedBatchRbmIds.includes(id))
+                }
+                disabled={eligibleRbmIds.length === 0}
+                onChange={handleToggleSelectAllLowRisk}
+                className="rounded border-slate-300"
+              />
+              <span>全选低风险合规单 ({eligibleRbmIds.length} 笔可批)</span>
+            </label>
+            <span className="text-slate-500">
+              安全红线：高风险、假票篡改、重票、超预算或超标例外单强制人工逐笔审核，禁止批量放行。
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              type="text"
+              value={batchComment}
+              onChange={(e) => setBatchComment(e.target.value)}
+              placeholder="批量审批意见（选填）..."
+              className="w-48 px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={eligibleRbmIds.length === 0}
+              onClick={handleBatchApprove}
+              className="px-3.5 py-1.5 font-medium bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 text-white rounded-md inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>
+                一键批量通过 (
+                {selectedBatchRbmIds.length > 0
+                  ? selectedBatchRbmIds.length
+                  : eligibleRbmIds.length}
+                )
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {batchBanner && (
+        <div className="bg-teal-50/60 border border-teal-200 rounded-lg px-4 py-3 text-xs flex items-start justify-between gap-3">
+          <div className="space-y-1 text-teal-950">
+            <div className="font-semibold">
+              批量审批已执行：成功通过 {batchBanner.approvedCount} 笔低风险合规报销单（已流转至财务审核）
+              {batchBanner.skipped.length > 0 ? `，拦截跳过 ${batchBanner.skipped.length} 笔` : ''}。
+            </div>
+            {batchBanner.skipped.length > 0 && (
+              <div className="text-amber-900">
+                跳过明细：{batchBanner.skipped.map((s) => `${s.code}（${s.reason}）`).join('；')}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setBatchBanner(null)}
+            className="text-slate-500 hover:text-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* 审批列表 */}
+        {/* 审批列表：单行直接透出预算可用额、自付差额与 AI 风控标签 */}
         <div className="lg:col-span-4 bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
           {list.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">当前无待处理审批事项</div>
@@ -249,33 +509,136 @@ export const ManagerApprovalsPage: React.FC = () => {
             list.map((apr) => {
               const emp = state.employees.find((e) => e.id === apr.applicantId);
               const isSel = activeApr?.id === apr.id;
+              const meta = approvalMetaMap.get(apr.id);
+              const rbm = meta?.rbm;
+              const canBatch = Boolean(meta?.batchEligibility.eligible && rbm);
+              const isChecked = Boolean(rbm && selectedBatchRbmIds.includes(rbm.id));
+              const hasCriticalFraud = Boolean(meta?.fraudSummary.hasCritical);
+
               return (
-                <button
+                <div
                   key={apr.id}
                   onClick={() => setSelectedId(apr.id)}
-                  className={`w-full text-left p-4 transition-colors ${
+                  className={`w-full text-left p-4 cursor-pointer transition-colors ${
                     isSel ? 'bg-slate-50' : 'hover:bg-slate-50/70'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono text-slate-500">{apr.targetCode}</span>
-                    {apr.isTimeout && apr.status === 'pending' ? (
-                      <StatusLabel label="审批已超时" tone="danger" />
-                    ) : apr.status === 'pending' ? (
-                      <StatusLabel label="待审批" tone="info" />
-                    ) : (
-                      <StatusLabel
-                        label={apr.status === 'approved' ? '已通过' : apr.status === 'rejected' ? '已拒绝' : '已转交/退回'}
-                        tone={apr.status === 'approved' ? 'success' : apr.status === 'rejected' ? 'danger' : 'warning'}
+                  <div className="flex items-start gap-2.5">
+                    {apr.status === 'pending' && rbm && (
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        disabled={!canBatch}
+                        title={
+                          canBatch
+                            ? '可勾选批量通过'
+                            : `不可批量审批：${meta?.batchEligibility.reason || '需人工逐笔复核'}`
+                        }
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => toggleBatchSelect(rbm.id)}
+                        className="mt-1 rounded border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed"
                       />
                     )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono text-slate-500">{apr.targetCode}</span>
+                        {apr.isTimeout && apr.status === 'pending' ? (
+                          <StatusLabel label="审批已超时" tone="danger" />
+                        ) : apr.status === 'pending' ? (
+                          <StatusLabel label="待审批" tone="info" />
+                        ) : (
+                          <StatusLabel
+                            label={
+                              apr.status === 'approved'
+                                ? '已通过'
+                                : apr.status === 'rejected'
+                                ? '已拒绝'
+                                : '已转交/退回'
+                            }
+                            tone={
+                              apr.status === 'approved'
+                                ? 'success'
+                                : apr.status === 'rejected'
+                                ? 'danger'
+                                : 'warning'
+                            }
+                          />
+                        )}
+                      </div>
+                      <div className="text-sm font-semibold text-slate-900 mt-1 truncate">
+                        {apr.targetTitle}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          {emp?.name} · {apr.stepName}
+                        </span>
+                        <span className="font-semibold text-slate-900 tabular-nums shrink-0">
+                          {formatCNY(meta?.enterpriseAmount || 0)}
+                        </span>
+                      </div>
+
+                      {/* 上下文直接透出：1) 项目/预算可用额 2) 自付差额 3) AI 风控标签 */}
+                      <div className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-xs">
+                        {(meta?.projectLabel || meta?.budgetName) && (
+                          <div className="flex items-center justify-between gap-2 text-slate-600">
+                            <span className="truncate">
+                              {meta.projectLabel || meta.budgetName}
+                            </span>
+                            {meta.budgetAvail !== undefined && (
+                              <span
+                                className={`tabular-nums shrink-0 font-medium ${
+                                  meta.isOverBudget ? 'text-rose-700' : 'text-emerald-700'
+                                }`}
+                              >
+                                预算可用 {formatCNY(meta.budgetAvail)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {meta && meta.coPayAmount > 0 && (
+                          <div className="text-teal-800 tabular-nums font-medium">
+                            已选个人自付差额 {formatCNY(meta.coPayAmount)} · 企业实报{' '}
+                            {formatCNY(meta.enterpriseAmount)}
+                          </div>
+                        )}
+                        {rbm && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                                  hasCriticalFraud || rbm.riskLevel === 'high'
+                                    ? 'bg-rose-600'
+                                    : rbm.isOverStandard ||
+                                      rbm.isOverBudget ||
+                                      (meta?.fraudSignals.length || 0) > 0
+                                    ? 'bg-amber-500'
+                                    : 'bg-emerald-600'
+                                }`}
+                              />
+                              <span
+                                className={
+                                  hasCriticalFraud || rbm.riskLevel === 'high'
+                                    ? 'text-rose-700'
+                                    : rbm.isOverStandard ||
+                                      rbm.isOverBudget ||
+                                      (meta?.fraudSignals.length || 0) > 0
+                                    ? 'text-amber-800'
+                                    : 'text-emerald-700'
+                                }
+                              >
+                                {hasCriticalFraud
+                                  ? `反欺诈高危 (${meta?.fraudSignals.length} 项异常 · 禁止批审)`
+                                  : canBatch
+                                  ? '低风险合规 · 可批量通过'
+                                  : `需单笔复核 (${meta?.batchEligibility.reason || '例外事项'})`}
+                              </span>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-sm font-semibold text-slate-900 mt-1">{apr.targetTitle}</div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    {emp?.name} · {apr.stepName} · 审批人{' '}
-                    {state.employees.find((e) => e.id === apr.approverId)?.name || '审批人'}
-                  </div>
-                </button>
+                </div>
               );
             })
           )}
@@ -310,15 +673,22 @@ export const ManagerApprovalsPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
                   <div className="text-right">
-                    <div className="text-[11px] text-slate-400">涉及金额</div>
-                    <div className="text-lg font-semibold font-mono tabular-nums text-slate-900">
-                      {formatCNY(context.amount)}
+                    <div className="text-[11px] text-slate-400">
+                      {context.coPayAmount > 0 ? '企业实报金额' : '涉及金额'}
                     </div>
+                    <div className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                      {formatCNY(context.enterpriseAmount)}
+                    </div>
+                    {context.coPayAmount > 0 && (
+                      <div className="text-xs text-amber-800 tabular-nums">
+                        票面 {formatCNY(context.amount)} · 自付差额 {formatCNY(context.coPayAmount)}
+                      </div>
+                    )}
                   </div>
                   {context.event && (
                     <button
                       onClick={() => context.event && openTraceModal(context.event.id)}
-                      className="px-3 py-1.5 text-xs font-medium text-blue-700 border border-blue-200 rounded-md hover:bg-blue-50 inline-flex items-center gap-1"
+                      className="px-3 py-1.5 text-xs font-medium text-teal-700 border border-teal-200 rounded-md hover:bg-teal-50 inline-flex items-center gap-1 transition-colors"
                     >
                       <GitBranch className="w-3.5 h-3.5" />
                       <span>全链路</span>
@@ -365,11 +735,13 @@ export const ManagerApprovalsPage: React.FC = () => {
                           {formatCNY(context.avail)}
                         </span>
                       </div>
-                      <div className="font-sans text-[11px] text-slate-500">
+                      <div className="font-sans text-xs text-slate-500">
                         {context.isAlreadyReserved
-                          ? `本笔支出 ${formatCNY(context.amount)} 已实时预占预算（上方可用额已扣除本次占用，${context.isBudgetOverrun ? '已超预算' : '未超预算'}）`
+                          ? `本笔支出 ${formatCNY(context.enterpriseAmount)} 已实时预占预算（上方可用额已扣除本次占用，${context.isBudgetOverrun ? '已超预算' : '未超预算'}）`
                           : context.isBudgetOverrun
                           ? '本笔单据已超出部门可用预算，须管理层特批或财务调增预算'
+                          : context.coPayAmount > 0
+                          ? `预算仅按企业实报金额 ${formatCNY(context.enterpriseAmount)} 占用（员工自付差额不占部门预算）`
                           : '处于部门可用预算额度内'}
                       </div>
                     </div>
@@ -381,34 +753,66 @@ export const ManagerApprovalsPage: React.FC = () => {
                 <div className="space-y-1.5">
                   <div className="font-semibold text-slate-900">4. 费用标准与规则核对</div>
                   <div className="text-slate-600">{context.standardText}</div>
+                  {context.coPayAmount > 0 && (
+                    <div className="mt-2 pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 tabular-nums text-xs">
+                      <div>
+                        <span className="text-slate-500">票面原额：</span>
+                        <span className="font-medium text-slate-900">{formatCNY(context.amount)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">政策限额：</span>
+                        <span className="font-medium text-slate-900">
+                          {formatCNY(context.standardLimitTotal)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">个人自付：</span>
+                        <span className="font-medium text-amber-800">
+                          {formatCNY(context.coPayAmount)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">企业实报：</span>
+                        <span className="font-semibold text-teal-800">
+                          {formatCNY(context.enterpriseAmount)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-slate-900">5. 风险提示</div>
-                  <div className="text-slate-600 flex items-start gap-1.5">
+                  <div className="font-semibold text-slate-900">5. 风险提示与反欺诈体检</div>
+                  <div className="text-slate-600 space-y-1.5">
                     {context.riskWarnings.length > 0 ? (
-                      <>
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                        <span>{context.riskWarnings.join('；')}</span>
-                      </>
+                      context.riskWarnings.map((warn, idx) => (
+                        <div key={idx} className="flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                          <span className="text-slate-800">{warn}</span>
+                        </div>
+                      ))
                     ) : (
-                      <>
+                      <div className="flex items-start gap-1.5">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                        <span>无超预算、无重复发票、无违规拆单或禁刷商户风险</span>
-                      </>
+                        <span>无超预算、无重复发票、无假票篡改/连号拆单或禁刷商户风险</span>
+                      </div>
                     )}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <div className="font-semibold text-slate-900">6. 系统决策建议</div>
-                  <div className="text-blue-800">
-                    {context.isBudgetOverrun
+                  <div className="text-teal-900">
+                    {context.fraudSignals.some((s) => s.severity === 'block' || s.severity === 'high')
+                      ? '检测到高危假票篡改、敏感烟酒或连号拆单风险，已禁止批量审批，建议驳回或要求财务人工深核原始凭证。'
+                      : context.isBudgetOverrun
                       ? '建议审批前确认是否由财务同步调剂追加部门预算，避免后续核销受阻。'
                       : context.cardTxn?.conflictDetail
                       ? '该笔企业卡消费命中风控限制，建议核实业务必要性与凭证后再决定是否特批。'
                       : context.saas?.pendingRenewal && context.saas.usageRatePct < 60
                       ? '该订阅席位利用率低于 60% 预警线，建议评估缩减席位或终止续费以优化 SaaS 成本。'
+                      : context.coPayAmount > 0
+                      ? '员工已选择个人承担超标差额，企业仅按政策标准实报，建议批准通过。'
                       : '各项费用标准与预算占用校验正常，建议批准通过以保障业务推进节奏。'}
                   </div>
                 </div>

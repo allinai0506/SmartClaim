@@ -59,6 +59,14 @@ import {
   GuidedRuleExplanation,
   evaluateGuidedEmployeeClaim,
 } from '../engines/employeeClaimEngine';
+import {
+  analyzeReimbursementFraudSignals,
+  getItemReimbursableAmount,
+  getReimbursableAmount,
+  hasBlockingOrHighFraudRisk,
+  round2,
+} from '../engines/fraudDetectionEngine';
+import { evaluateManagerBatchEligibility } from '../engines/v15WorkflowHelpers';
 import { getGovernanceProfile } from '../data/governanceModes';
 import {
   AccountingEntry,
@@ -306,6 +314,15 @@ interface PlatformContextValue {
     comment: string,
     delegateToId?: string
   ) => void;
+
+  // V1.5 管理者工作台低风险合规单批量审批（状态层严格拦截高危/例外/假票）
+  batchApproveManagerReimbursements: (
+    reimbursementIds: string[],
+    comment?: string
+  ) => {
+    approvedIds: string[];
+    skipped: { id: string; code: string; reason: string }[];
+  };
 
   // Scenario 8: 财务核算制证（含借款冲销与项目分摊）
   createAccountingVoucher: (
@@ -629,8 +646,26 @@ function loadPersistedState(): PlatformState {
         : 'agile_private';
       const hydratedUiMode: EmployeeUiMode =
         parsed.employeeUiMode === 'pro' ? 'pro' : 'minimal';
+      const hydratedReimbursements = Array.isArray(parsed.reimbursements)
+        ? parsed.reimbursements.map((r) => {
+            const coPay =
+              typeof r.employeeCoPayAmount === 'number'
+                ? round2(Math.max(0, Math.min(r.totalAmount, r.employeeCoPayAmount)))
+                : 0;
+            const reimbAmt =
+              typeof r.reimbursableAmount === 'number'
+                ? round2(Math.max(0, Math.min(r.totalAmount, r.reimbursableAmount)))
+                : round2(r.totalAmount - coPay);
+            return {
+              ...r,
+              employeeCoPayAmount: coPay,
+              reimbursableAmount: reimbAmt,
+            };
+          })
+        : createInitialState().reimbursements;
       return {
         ...parsed,
+        reimbursements: hydratedReimbursements,
         enterpriseGovernanceMode: hydratedGovMode,
         employeeUiMode: hydratedUiMode,
         policies: hydratedPolicies,
@@ -2380,9 +2415,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           0,
           res.reservedAmount - res.settledAmount - res.releasedAmount
         );
-        const restoredRemaining = currentRemaining + settledToRestore;
+        const restoredToRes = Math.min(settledToRestore, res.settledAmount);
+        const restoredRemaining = currentRemaining + restoredToRes;
         const restoredStatus: BudgetReservation['status'] =
-          Math.max(0, res.settledAmount - settledToRestore) > 0
+          Math.max(0, res.settledAmount - restoredToRes) > 0
             ? 'partially_settled'
             : 'active';
 
@@ -2390,7 +2426,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           r.id === res.id
             ? {
                 ...r,
-                settledAmount: Math.max(0, r.settledAmount - settledToRestore),
+                settledAmount: round2(Math.max(0, r.settledAmount - restoredToRes)),
                 status: restoredStatus,
                 updatedAt: ts,
               }
@@ -2401,8 +2437,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           b.id === targetRbm.budgetId
             ? {
                 ...b,
-                reservedAmount: b.reservedAmount + settledToRestore,
-                usedAmount: Math.max(0, b.usedAmount - settledToRestore),
+                reservedAmount: round2(b.reservedAmount + restoredToRes),
+                usedAmount: round2(Math.max(0, b.usedAmount - settledToRestore)),
                 ledger: [
                   {
                     id: `bl-rst-${Date.now()}`,
@@ -2412,8 +2448,30 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                     refCode: targetRbm.code,
                     note:
                       settledToRestore > 0
-                        ? `报销单撤销（${reason}），已将 ¥${settledToRestore.toLocaleString()} 从实际核销回滚并恢复为事前预算占用`
+                        ? `报销单撤销（${reason}），已将企业承担额 ¥${settledToRestore.toLocaleString()} 从实际核销精确回滚并恢复为事前预算占用`
                         : `报销单撤销（${reason}），关联申请 ${req?.code || ''} 的事前预算占用 ¥${restoredRemaining.toLocaleString()} 保持锁定有效，供重新报销使用`,
+                    operatorName: operator?.name || '申请人',
+                  },
+                  ...b.ledger,
+                ],
+              }
+            : b
+        );
+      } else if (settledToRestore > 0) {
+        // 无事前申请单但已发生预算核销（如全额冲销备用金后撤回）：精确回退部门已使用预算
+        nextBudgets = prev.budgets.map((b) =>
+          b.id === targetRbm.budgetId
+            ? {
+                ...b,
+                usedAmount: round2(Math.max(0, b.usedAmount - settledToRestore)),
+                ledger: [
+                  {
+                    id: `bl-rst-direct-${Date.now()}`,
+                    timestamp: ts,
+                    action: 'restore_reservation',
+                    amount: settledToRestore,
+                    refCode: targetRbm.code,
+                    note: `报销单撤销（${reason}），已精确回滚企业实报核销预算 ¥${settledToRestore.toLocaleString()}`,
                     operatorName: operator?.name || '申请人',
                   },
                   ...b.ledger,
@@ -2429,6 +2487,29 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           r.id !== targetRbm.id &&
           !['rejected', 'withdrawn'].includes(r.status)
       );
+
+      // 同步回滚员工借款台账（employeeAdvances）中被本单冲销的明细，确保借款余额 100% 守恒
+      const nextEmployeeAdvances =
+        offsetToRestore > 0
+          ? prev.employeeAdvances.map((adv) => {
+              const matchedLogs = adv.offsetHistory.filter(
+                (oh) => oh.reimbursementId === reimbursementId
+              );
+              if (matchedLogs.length === 0) return adv;
+              const sumReversed = round2(matchedLogs.reduce((s, oh) => s + oh.amount, 0));
+              const nextOffsetAmt = round2(Math.max(0, adv.offsetAmount - sumReversed));
+              const nextRemAmt = round2(Math.min(adv.amount, adv.remainingAmount + sumReversed));
+              return {
+                ...adv,
+                offsetAmount: nextOffsetAmt,
+                remainingAmount: nextRemAmt,
+                status: nextOffsetAmt <= 0 ? ('active' as const) : ('partially_offset' as const),
+                offsetHistory: adv.offsetHistory.filter(
+                  (oh) => oh.reimbursementId !== reimbursementId
+                ),
+              };
+            })
+          : prev.employeeAdvances;
 
       return {
         ...prev,
@@ -2489,10 +2570,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           offsetToRestore > 0
             ? prev.employees.map((e) =>
                 e.id === targetRbm.applicantId
-                  ? { ...e, advanceBalance: e.advanceBalance + offsetToRestore }
+                  ? { ...e, advanceBalance: round2(e.advanceBalance + offsetToRestore) }
                   : e
               )
             : prev.employees,
+        employeeAdvances: nextEmployeeAdvances,
         businessEvents: prev.businessEvents.map((e) =>
           e.id === targetRbm.businessEventId
             ? { ...e, status: otherActiveReimbursements ? 'reimbursing' : 'completed' }
@@ -2688,8 +2770,25 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!requireRole(['finance', 'admin'], '低风险批量审核通过')) return 0;
     const validIds = reimbursementIds.filter((id) => {
       const r = state.reimbursements.find((x) => x.id === id);
+      if (!r) return false;
+      const items = state.expenseItems.filter((i) => r.expenseItemIds.includes(i.id));
+      const invoices = items
+        .map((i) => state.invoices.find((inv) => inv.id === i.invoiceId))
+        .filter((inv): inv is NonNullable<typeof inv> => Boolean(inv));
+      const fraudSigs = analyzeReimbursementFraudSignals({
+        reimbursement: r,
+        items,
+        invoices,
+        allInvoices: state.invoices,
+        allItems: state.expenseItems,
+        allEvents: state.businessEvents,
+        allEmployees: state.employees,
+        allTransactions: state.transactions,
+      });
+      if (hasBlockingOrHighFraudRisk(fraudSigs) || hasBlockingOrHighFraudRisk(r.fraudSignals)) {
+        return false;
+      }
       return (
-        r &&
         r.status === 'pending_finance' &&
         r.riskLevel === 'low' &&
         !r.hasDuplicateInvoice &&
@@ -2701,7 +2800,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (validIds.length === 0) {
       pushToast(
         '无可批量通过的纯粹低风险单据',
-        '凡存在超标、超预算、缺凭证或重复发票的单据均严禁批量直通',
+        '凡存在超标、超预算、缺凭证、重复发票或高危假票风控预警的单据均严禁批量直通',
         'warning'
       );
       return 0;
@@ -2747,6 +2846,108 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       'success'
     );
     return validIds.length;
+  };
+
+  // V1.5 管理者工作台低风险合规单批量审批（状态层安全门禁 + RBAC + 不可篡改审计日志）
+  const batchApproveManagerReimbursements: PlatformContextValue['batchApproveManagerReimbursements'] = (
+    reimbursementIds,
+    comment
+  ) => {
+    if (!requireRole(['manager', 'admin'], '管理者批量审批')) {
+      return { approvedIds: [], skipped: [] };
+    }
+    const approvedIds: string[] = [];
+    const skipped: { id: string; code: string; reason: string }[] = [];
+
+    for (const id of reimbursementIds) {
+      const rbm = state.reimbursements.find((r) => r.id === id);
+      if (!rbm) {
+        skipped.push({ id, code: id, reason: '未找到对应报销单' });
+        continue;
+      }
+      const guard = evaluateManagerBatchEligibility(rbm, state);
+      if (!guard.eligible) {
+        skipped.push({
+          id: rbm.id,
+          code: rbm.code,
+          reason: guard.reason || '不符合批量审批安全门禁条件',
+        });
+        continue;
+      }
+      approvedIds.push(rbm.id);
+    }
+
+    if (approvedIds.length === 0) {
+      pushToast(
+        '无符合条件的低风险合规单可批量通过',
+        skipped.length > 0
+          ? `已拦截 ${skipped.length} 笔单据：${skipped.map((s) => `${s.code}(${s.reason})`).join('；')}`
+          : '请至少勾选 1 笔低风险待审批报销单',
+        'warning'
+      );
+      return { approvedIds, skipped };
+    }
+
+    const operator = state.employees.find((e) => e.id === state.currentUserId);
+    const ts = nowStamp();
+    const approveComment =
+      comment?.trim() || '低风险合规单据，预算充足且零反欺诈异常，管理者批量审批通过';
+    const approvedIdSet = new Set(approvedIds);
+    const approvedCodes = state.reimbursements
+      .filter((r) => approvedIdSet.has(r.id))
+      .map((r) => r.code);
+
+    setState((prev) => ({
+      ...prev,
+      reimbursements: prev.reimbursements.map((r) =>
+        approvedIdSet.has(r.id)
+          ? {
+              ...r,
+              status: 'pending_finance',
+              auditLogs: [
+                ...r.auditLogs,
+                {
+                  id: `al-mgr-batch-${Date.now()}-${r.id}`,
+                  operatorId: prev.currentUserId,
+                  operatorName: operator?.name || '部门总监',
+                  operatorRole: operator?.title || '管理者',
+                  action: '管理者批量审批通过',
+                  reason: approveComment,
+                  timestamp: ts,
+                },
+              ],
+            }
+          : r
+      ),
+      approvals: prev.approvals.map((a) =>
+        approvedIdSet.has(a.targetId) && a.status === 'pending'
+          ? {
+              ...a,
+              status: 'approved',
+              decidedAt: ts,
+              comment: approveComment,
+            }
+          : a
+      ),
+      auditLogs: appendAudit(
+        prev,
+        '审批管理',
+        '管理者批量审批',
+        approvedCodes.join(','),
+        `批量通过 ${approvedIds.length} 笔低风险合规单（已流转至财务审核）；跳过 ${skipped.length} 笔${
+          skipped.length > 0 ? `：${skipped.map((s) => `${s.code}-${s.reason}`).join('；')}` : ''
+        }；审批意见：${approveComment}`
+      ),
+    }));
+
+    pushToast(
+      `已批量通过 ${approvedIds.length} 笔低风险报销单`,
+      skipped.length > 0
+        ? `已流转至财务审核；系统自动拦截并跳过 ${skipped.length} 笔高风险/例外单`
+        : '已全部流转至财务审核队列',
+      'success'
+    );
+    return { approvedIds, skipped };
   };
 
   const adjustItemCategoryInAudit = (itemId: string, newCategoryId: string, reason: string) => {
@@ -3859,28 +4060,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       hasPendingEventItems ||
       hasOtherOpenReimbursements;
 
+    // 财务守恒铁律：企业预算核销严格以企业实报金额（reimbursableAmount）为准，绝不计入员工自付超标差额
+    const coPayAmount = round2(
+      Math.max(0, Math.min(rbm.totalAmount, rbm.employeeCoPayAmount || 0))
+    );
+    const enterpriseAmount = getReimbursableAmount(rbm);
+
     // 严格守恒：总额 - 已使用 - 已占用 = 可用预算
     const reservedToClear = isPartialSettlement
-      ? Math.min(rbm.totalAmount, remainingReserved)
+      ? round2(Math.min(enterpriseAmount, remainingReserved))
       : remainingReserved;
     const leftoverToRelease = isPartialSettlement
       ? 0
-      : Math.max(0, remainingReserved - rbm.totalAmount);
-    const overrunAmount = Math.max(0, rbm.totalAmount - remainingReserved);
+      : round2(Math.max(0, remainingReserved - enterpriseAmount));
+    const overrunAmount = round2(Math.max(0, enterpriseAmount - remainingReserved));
 
     const nextReservations = res
       ? prev.budgetReservations.map((r) =>
           r.id === res.id
             ? {
                 ...r,
-                settledAmount: r.settledAmount + rbm.totalAmount,
-                releasedAmount: r.releasedAmount + leftoverToRelease,
+                settledAmount: round2(r.settledAmount + enterpriseAmount),
+                releasedAmount: round2(r.releasedAmount + leftoverToRelease),
                 status: isPartialSettlement ? ('partially_settled' as const) : ('settled' as const),
                 updatedAt: ts,
               }
             : r
         )
       : prev.budgetReservations;
+
+    const coPaySuffix =
+      coPayAmount > 0 ? `（含员工自付超标差额 ¥${coPayAmount.toLocaleString()}，不计入企业预算）` : '';
 
     const nextBudgets = prev.budgets.map((b) => {
       if (b.id !== rbm.budgetId) return b;
@@ -3895,28 +4105,28 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? ('settle_over_deduct' as const)
           : ('settle_exact' as const);
 
-      const remainAfterPartial = Math.max(0, remainingReserved - reservedToClear);
+      const remainAfterPartial = round2(Math.max(0, remainingReserved - reservedToClear));
       const baseNote =
         remainingReserved === 0
-          ? `无事前占用直接报销核销 ¥${rbm.totalAmount.toLocaleString()}`
+          ? `无事前占用直接报销核销企业实报额 ¥${enterpriseAmount.toLocaleString()}${coPaySuffix}`
           : isPartialSettlement
-          ? `部分报销核销 ¥${rbm.totalAmount.toLocaleString()}，冲减事前占用 ¥${reservedToClear.toLocaleString()}，保留剩余占用 ¥${remainAfterPartial.toLocaleString()} 供同事件后续报销`
+          ? `部分报销核销企业实报额 ¥${enterpriseAmount.toLocaleString()}${coPaySuffix}，冲减事前占用 ¥${reservedToClear.toLocaleString()}，保留剩余占用 ¥${remainAfterPartial.toLocaleString()} 供同事件后续报销`
           : leftoverToRelease > 0
-          ? `终结报销实报 ¥${rbm.totalAmount.toLocaleString()} 低于剩余占用 ¥${remainingReserved.toLocaleString()}，自动释放结余差额 ¥${leftoverToRelease.toLocaleString()}`
+          ? `终结报销企业实报 ¥${enterpriseAmount.toLocaleString()}${coPaySuffix} 低于剩余占用 ¥${remainingReserved.toLocaleString()}，自动释放结余差额 ¥${leftoverToRelease.toLocaleString()}`
           : overrunAmount > 0
-          ? `实报 ¥${rbm.totalAmount.toLocaleString()} 高于剩余占用 ¥${remainingReserved.toLocaleString()}，追扣可用余额 ¥${overrunAmount.toLocaleString()}`
-          : `实报与事前占用 ¥${rbm.totalAmount.toLocaleString()} 完全一致，完成核销`;
+          ? `企业实报 ¥${enterpriseAmount.toLocaleString()}${coPaySuffix} 高于剩余占用 ¥${remainingReserved.toLocaleString()}，追扣可用余额 ¥${overrunAmount.toLocaleString()}`
+          : `企业实报与事前占用 ¥${enterpriseAmount.toLocaleString()}${coPaySuffix} 完全一致，完成核销`;
 
       return {
         ...b,
-        reservedAmount: Math.max(0, b.reservedAmount - reservedToClear),
-        usedAmount: b.usedAmount + rbm.totalAmount,
+        reservedAmount: round2(Math.max(0, b.reservedAmount - reservedToClear)),
+        usedAmount: round2(b.usedAmount + enterpriseAmount),
         ledger: [
           {
             id: `bl-set-${Date.now()}`,
             timestamp: ts,
             action: ledgerAction,
-            amount: rbm.totalAmount,
+            amount: enterpriseAmount,
             refCode: rbm.code,
             note: extraNotePrefix ? `${extraNotePrefix}：${baseNote}` : baseNote,
             operatorName: '系统预算引擎',
@@ -3944,7 +4154,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         nextItems,
         nextArchives: prev.archiveRecords,
         createdArchiveId: existingArchive.id,
-        settledAmountRecorded: reservedToClear,
+        settledAmountRecorded: enterpriseAmount,
       };
     }
 
@@ -3967,7 +4177,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       paymentId: payId,
       invoiceIds: linkedInvoiceIds,
       legalEntityId: rbm.legalEntityId,
-      totalAmount: rbm.totalAmount,
+      totalAmount: enterpriseAmount,
       archivedAt: ts,
       archivedBy: '电子会计档案引擎',
       integrityHash: `SHA256:${Math.random().toString(16).slice(2, 14)}...${Math.random().toString(16).slice(2, 10)}`,
@@ -3982,7 +4192,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       nextItems,
       nextArchives: [archiveRec, ...prev.archiveRecords],
       createdArchiveId: arcId,
-      settledAmountRecorded: reservedToClear,
+      settledAmountRecorded: enterpriseAmount,
     };
   };
 
@@ -4016,26 +4226,34 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const operator = state.employees.find((e) => e.id === state.currentUserId);
     const ts = nowStamp();
 
+    // 财务守恒铁律：总账凭证借贷合计、多项目分摊基数、借款冲销上限及银企打款金额一律以企业实报金额（reimbursableAmount）为准
+    const coPayAmount = round2(
+      Math.max(0, Math.min(rbm.totalAmount, rbm.employeeCoPayAmount || 0))
+    );
+    const enterpriseTotal = getReimbursableAmount(rbm);
+    const coPayNoteTag =
+      coPayAmount > 0 ? `（含员工自付超标差额 ¥${coPayAmount.toLocaleString()}）` : '';
+
     // 严格核对可冲销借款余额，超额冲销直接硬阻断而非静默截断
     const empAdvances = state.employeeAdvances.filter(
       (a) => a.employeeId === rbm.applicantId && a.status !== 'settled' && a.remainingAmount > 0
     );
     const availableAdvanceBalance =
       empAdvances.length > 0
-        ? Number(empAdvances.reduce((s, a) => s + a.remainingAmount, 0).toFixed(2))
+        ? round2(empAdvances.reduce((s, a) => s + a.remainingAmount, 0))
         : emp?.advanceBalance ?? 0;
-    const maxAllowedOffset = Number(Math.min(rbm.totalAmount, availableAdvanceBalance).toFixed(2));
+    const maxAllowedOffset = round2(Math.min(enterpriseTotal, availableAdvanceBalance));
     if (advanceOffsetAmount < 0 || advanceOffsetAmount > maxAllowedOffset + 0.01) {
       pushToast(
         '超额借款冲销已被硬阻断',
-        `本次申请冲销 ¥${advanceOffsetAmount.toLocaleString()}，超过允许上限 ¥${maxAllowedOffset.toLocaleString()}（报销总额 ¥${rbm.totalAmount.toLocaleString()} / 员工未核销借款 ¥${availableAdvanceBalance.toLocaleString()}）`,
+        `本次申请冲销 ¥${advanceOffsetAmount.toLocaleString()}，超过允许上限 ¥${maxAllowedOffset.toLocaleString()}（企业实报金额 ¥${enterpriseTotal.toLocaleString()} / 员工未核销借款 ¥${availableAdvanceBalance.toLocaleString()}）`,
         'danger'
       );
       return null;
     }
 
-    const safeOffset = Number(Math.max(0, Math.min(advanceOffsetAmount, maxAllowedOffset)).toFixed(2));
-    const netPayable = Number((rbm.totalAmount - safeOffset).toFixed(2));
+    const safeOffset = round2(Math.max(0, Math.min(advanceOffsetAmount, maxAllowedOffset)));
+    const netPayable = round2(enterpriseTotal - safeOffset);
     const accId = `acc-${Date.now()}`;
     const voucherNo = `PZ-202611-${String(state.accountingEntries.length + 183).padStart(4, '0')}`;
     const payId = `pay-${Date.now()}`;
@@ -4047,9 +4265,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     for (const item of items) {
       const cat = state.categories.find((c) => c.id === item.categoryId);
-      const deductibleTax = cat?.taxDeductible ? item.taxAmount : 0;
-      totalTax += deductibleTax;
-      const netCost = Number((item.amount - deductibleTax).toFixed(2));
+      const itemEnterpriseAmt =
+        item.employeeCoPayAmount && item.employeeCoPayAmount > 0
+          ? getItemReimbursableAmount(item)
+          : coPayAmount > 0 && items.length === 1
+          ? enterpriseTotal
+          : item.amount;
+      const enterpriseRatio = item.amount > 0 ? itemEnterpriseAmt / item.amount : 1;
+      const deductibleTax = cat?.taxDeductible ? round2(item.taxAmount * enterpriseRatio) : 0;
+      totalTax = round2(totalTax + deductibleTax);
+      const netCost = round2(Math.max(0, itemEnterpriseAmt - deductibleTax));
 
       // 优先使用明细级多项目分摊（1笔费用分摊到多个项目），其次使用整单分摊比例
       const activeAllocs =
@@ -4057,11 +4282,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? item.projectAllocations
           : allocations.length > 0
           ? allocations
-          : [{ projectId: item.projectId || rbm.projectId || 'proj-01', ratio: 100, amount: item.amount }];
+          : [{ projectId: item.projectId || rbm.projectId || 'proj-01', ratio: 100, amount: itemEnterpriseAmt }];
 
       for (const alloc of activeAllocs) {
         const proj = state.projects.find((p) => p.id === alloc.projectId);
-        const splitAmt = Number(((netCost * alloc.ratio) / 100).toFixed(2));
+        const splitAmt = round2((netCost * alloc.ratio) / 100);
         if (splitAmt <= 0) continue;
         lines.push({
           lineNo: lineNo++,
@@ -4070,7 +4295,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           accountName: cat?.accountName || '营业费用-其他',
           projectCode: proj?.code,
           departmentName: dept?.name || '所属部门',
-          summary: `${emp?.name || ''} ${item.merchant}（${proj?.code || '项目'}分摊 ${alloc.ratio}%）`,
+          summary: `${emp?.name || ''} ${item.merchant}（${proj?.code || '项目'}分摊 ${alloc.ratio}%）${coPayNoteTag}`,
           amount: splitAmt,
         });
       }
@@ -4083,16 +4308,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         accountCode: '2221.01.01',
         accountName: '应交税费-应交增值税(进项税额)',
         departmentName: dept?.name || '所属部门',
-        summary: `${rbm.code} 符合抵扣条件进项税额`,
-        amount: Number(totalTax.toFixed(2)),
+        summary: `${rbm.code} 符合抵扣条件进项税额${coPayNoteTag}`,
+        amount: round2(totalTax),
       });
     }
 
-    // 微调首行确保借贷严格平衡
-    const sumDebit = Number(lines.reduce((s, l) => s + l.amount, 0).toFixed(2));
-    const diff = Number((rbm.totalAmount - sumDebit).toFixed(2));
+    // 微调首行确保借贷严格平衡至分（总借方 === 总贷方 === 企业实报金额）
+    const sumDebit = round2(lines.reduce((s, l) => s + l.amount, 0));
+    const diff = round2(enterpriseTotal - sumDebit);
     if (Math.abs(diff) > 0 && lines.length > 0) {
-      lines[0].amount = Number((lines[0].amount + diff).toFixed(2));
+      lines[0].amount = round2(lines[0].amount + diff);
     }
 
     if (safeOffset > 0) {
@@ -4114,7 +4339,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         accountCode: '2241.02',
         accountName: '其他应付款-应付员工报销款',
         departmentName: dept?.name || '所属部门',
-        summary: `应付 ${emp?.name || ''} 报销净额`,
+        summary: `应付 ${emp?.name || ''} 报销净额${coPayNoteTag}`,
         amount: netPayable,
       });
     }
@@ -4126,8 +4351,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       reimbursementCode: rbm.code,
       legalEntityId: rbm.legalEntityId,
       postingDate: ts.slice(0, 10),
-      totalDebit: rbm.totalAmount,
-      totalCredit: rbm.totalAmount,
+      totalDebit: enterpriseTotal,
+      totalCredit: enterpriseTotal,
       advanceOffsetAmount: safeOffset,
       allocations,
       lines,
@@ -10328,19 +10553,29 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }));
     }
 
+    // V1.5 超标个人补差价财务守恒：一律基于确定性规则引擎结果计算企业实报金额
+    const coPayApplied = Boolean(
+      explanation.coPayApplied && (explanation.employeeCoPayAmount || 0) > 0
+    );
+    const employeeCoPayAmount = coPayApplied
+      ? round2(Math.max(0, Math.min(draft.amount, explanation.employeeCoPayAmount || 0)))
+      : 0;
+    const reimbursableAmount = round2(draft.amount - employeeCoPayAmount);
+
     const availableAdvanceBalance = state.employeeAdvances
       .filter((a) => a.employeeId === emp.id && a.remainingAmount > 0 && a.status !== 'settled')
       .reduce((s, a) => s + a.remainingAmount, 0);
-    const maxOffsetAllowed = Math.min(draft.amount, availableAdvanceBalance);
+    // 严格守恒：0 <= advanceOffsetAmount <= reimbursableAmount
+    const maxOffsetAllowed = round2(Math.min(reimbursableAmount, availableAdvanceBalance));
     let safeAdvanceOffset = 0;
     if (draft.enableAdvanceOffset && Number(draft.advanceOffsetAmount || 0) > 0) {
       const requested = Number(draft.advanceOffsetAmount || 0);
       if (requested > maxOffsetAllowed + 0.01) {
-        const errMsg = `借款冲销金额 ¥${requested.toLocaleString()} 不可超过可冲销上限 ¥${maxOffsetAllowed.toLocaleString()}`;
+        const errMsg = `借款冲销金额 ¥${requested.toLocaleString()} 不可超过企业实报与可冲销上限 ¥${maxOffsetAllowed.toLocaleString()}`;
         pushToast('借款冲销校验未通过', errMsg, 'warning');
         return { ok: false, error: errMsg, explanation };
       }
-      safeAdvanceOffset = Number(Math.min(requested, maxOffsetAllowed).toFixed(2));
+      safeAdvanceOffset = round2(Math.min(requested, maxOffsetAllowed));
     }
 
     const ts = nowStamp();
@@ -10407,24 +10642,25 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const reimbId = `rbm-g-${nowNum}`;
     const reimbCode = `RBM-202611-${seq}`;
 
-    // 计算单笔金额的多项目分摊数组（保证末位分差吸收在第一项，总额精确守恒）
-    const buildItemAllocations = (itemAmt: number): ProjectAllocation[] | undefined => {
+    // 计算单笔金额的多项目分摊数组（以企业实际承担金额为基数，末位分差吸收在第一项，总额精确守恒）
+    const buildItemAllocations = (itemEnterpriseAmt: number): ProjectAllocation[] | undefined => {
       if (!normalizedAllocRatios || normalizedAllocRatios.length < 2) return undefined;
       const computed = normalizedAllocRatios.map((a) => ({
         projectId: a.projectId,
         ratio: a.ratio,
-        amount: Number(((itemAmt * a.ratio) / 100).toFixed(2)),
+        amount: round2((itemEnterpriseAmt * a.ratio) / 100),
       }));
-      const sumAmt = Number(computed.reduce((s, x) => s + x.amount, 0).toFixed(2));
-      const diff = Number((itemAmt - sumAmt).toFixed(2));
+      const sumAmt = round2(computed.reduce((s, x) => s + x.amount, 0));
+      const diff = round2(itemEnterpriseAmt - sumAmt);
       if (Math.abs(diff) > 0) {
-        computed[0].amount = Number((computed[0].amount + diff).toFixed(2));
+        computed[0].amount = round2(computed[0].amount + diff);
       }
       return computed;
     };
 
-    const splitAmt2 = isSplitActive ? Number((draft.splitSecondAmount || 0).toFixed(2)) : 0;
-    const splitAmt1 = isSplitActive ? Number((draft.amount - splitAmt2).toFixed(2)) : draft.amount;
+    const splitAmt2 = isSplitActive ? round2(draft.splitSecondAmount || 0) : 0;
+    const splitAmt1 = isSplitActive ? round2(draft.amount - splitAmt2) : draft.amount;
+    const primaryItemEnterpriseAmt = round2(Math.max(0, splitAmt1 - employeeCoPayAmount));
 
     // 4. 生成真实 Invoice 记录（一票拆多笔时，单张发票按精确分差守恒分配至 2 条明细）
     const createdInvoices: Invoice[] = draft.vouchers.map((v, idx) => {
@@ -10432,8 +10668,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let allocations: Invoice['allocations'] = undefined;
       if (idx === 0 && isSplitActive) {
         const ratio2 = draft.amount > 0 ? splitAmt2 / draft.amount : 0;
-        const tax2 = Number((v.taxAmount * ratio2).toFixed(2));
-        const tax1 = Number((v.taxAmount - tax2).toFixed(2));
+        const tax2 = round2(v.taxAmount * ratio2);
+        const tax1 = round2(v.taxAmount - tax2);
         allocations = [
           { expenseItemId: itemId1, allocatedAmount: splitAmt1, allocatedTaxAmount: tax1 },
           { expenseItemId: itemId2, allocatedAmount: splitAmt2, allocatedTaxAmount: tax2 },
@@ -10449,7 +10685,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         sellerTaxId: v.sellerTaxId || '91110105MA0088991X',
         buyerName: v.buyerName || state.enterpriseName,
         issueDate: v.issueDate || draft.incurredDate,
-        amount: Math.round((v.amount - v.taxAmount) * 100) / 100,
+        amount: round2(v.amount - v.taxAmount),
         taxAmount: v.taxAmount,
         totalAmount: v.amount,
         ownerId: emp.id,
@@ -10462,6 +10698,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         attachmentFormat: v.fileName.toLowerCase().endsWith('.pdf') ? 'PDF' : 'JPG',
         lineItems: v.lineItems,
         riskSignals: v.riskSignals,
+        tamperSignals: v.tamperSignals,
         fileName: v.fileName,
         uploadedAt: ts,
       };
@@ -10477,7 +10714,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ? primaryInvoice.allocations[1].allocatedTaxAmount
         : 0;
 
-    // 5. 生成真实 ExpenseItem 记录（支持一票拆多笔、多项目分摊、外企反腐声明）
+    // 5. 生成真实 ExpenseItem 记录（支持一票拆多笔、多项目分摊、超标个人补差价、外企反腐声明）
     const baseItemSeq = state.expenseItems.length + 1;
     const primaryItem: ExpenseItem = {
       id: itemId1,
@@ -10488,7 +10725,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       employeeId: emp.id,
       departmentId: emp.departmentId,
       projectId: finalProjectId,
-      projectAllocations: buildItemAllocations(splitAmt1),
+      projectAllocations: buildItemAllocations(primaryItemEnterpriseAmt),
       categoryId: draft.categoryId,
       budgetId: budget.id,
       spendMode: 'personal_reimbursement',
@@ -10496,6 +10733,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       city: draft.city || '上海',
       merchant: draft.merchant,
       amount: splitAmt1,
+      standardLimitAmount: explanation.standardLimitTotal,
+      employeeCoPayAmount,
+      reimbursableAmount: primaryItemEnterpriseAmt,
       taxAmount: tax1,
       quantity: Math.max(1, draft.quantity),
       unitLabel: draft.unitLabel,
@@ -10529,6 +10769,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         city: draft.city || '上海',
         merchant: draft.merchant,
         amount: splitAmt2,
+        employeeCoPayAmount: 0,
+        reimbursableAmount: splitAmt2,
         taxAmount: tax2,
         quantity: 1,
         unitLabel: '笔',
@@ -10539,16 +10781,42 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     }
 
+    // 5.5 V1.5 反欺诈风控特征层交叉扫描（高危/阻断风控信号强制锁定高风险，禁用自动/批量审批）
+    const fraudSignals = analyzeReimbursementFraudSignals({
+      reimbursement: {
+        id: reimbId,
+        code: reimbCode,
+        applicantId: emp.id,
+        businessEventId: targetEvent.id,
+        expenseItemIds: createdItems.map((it) => it.id),
+        totalAmount: draft.amount,
+      },
+      items: createdItems,
+      invoices: createdInvoices,
+      allInvoices: [...createdInvoices, ...state.invoices],
+      allItems: [...createdItems, ...state.expenseItems],
+      allEvents: newEvent ? [newEvent, ...state.businessEvents] : state.businessEvents,
+      allEmployees: state.employees,
+      allTransactions: state.transactions,
+    });
+    const hasCriticalFraud = hasBlockingOrHighFraudRisk(fraudSignals);
+
     // 6. 冻结 PolicySnapshot 并确定路由状态
     const frozenSnapshot = createPolicySnapshot(state.policies, draft.incurredDate, ts);
     const needsException = explanation.outcome === 'C_OVER_STANDARD' || !explanation.budgetOk;
     const nextStatus: Reimbursement['status'] = needsException
       ? 'pending_exception'
       : 'pending_finance';
-    const netPayableAmount = Number((draft.amount - safeAdvanceOffset).toFixed(2));
+    const netPayableAmount = round2(reimbursableAmount - safeAdvanceOffset);
     const govProfile = getGovernanceProfile(state.enterpriseGovernanceMode);
 
     const extraAuditNotes: string[] = [];
+    if (coPayApplied) {
+      extraAuditNotes.push(
+        explanation.coPayBreakdownNote ||
+          `个人自付超标差额 ¥${employeeCoPayAmount.toLocaleString()}，企业实报 ¥${reimbursableAmount.toLocaleString()}`
+      );
+    }
     if (linkedRequest) extraAuditNotes.push(`关联事前申请 ${linkedRequest.code}`);
     if (isSplitActive) extraAuditNotes.push(`同票拆为 2 笔明细（¥${splitAmt1} + ¥${splitAmt2}）`);
     if (normalizedAllocRatios) {
@@ -10557,9 +10825,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
     }
     if (safeAdvanceOffset > 0) {
-      extraAuditNotes.push(`申报冲销借款 ¥${safeAdvanceOffset.toLocaleString()}，预计打款净额 ¥${netPayableAmount.toLocaleString()}`);
+      extraAuditNotes.push(
+        `申报冲销借款 ¥${safeAdvanceOffset.toLocaleString()}，预计打款净额 ¥${netPayableAmount.toLocaleString()}`
+      );
     }
     if (draft.mncComplianceConfirmed) extraAuditNotes.push('已签署外企反商业贿赂合规声明');
+    if (hasCriticalFraud) {
+      extraAuditNotes.push(`反欺诈引擎命中 ${fraudSignals.length} 项预警，已锁定财务人工复核`);
+    }
+
+    const computedRiskLevel: Reimbursement['riskLevel'] = hasCriticalFraud
+      ? 'high'
+      : needsException
+      ? 'medium'
+      : 'low';
 
     const newReimb: Reimbursement = {
       id: reimbId,
@@ -10574,17 +10853,23 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       budgetId: budget.id,
       expenseItemIds: createdItems.map((it) => it.id),
       totalAmount: draft.amount,
-      approvedAmount: draft.amount,
+      approvedAmount: reimbursableAmount,
+      employeeCoPayAmount,
+      reimbursableAmount,
+      coPayAccepted: coPayApplied,
+      coPayNote: coPayApplied ? explanation.coPayBreakdownNote : undefined,
       advanceOffsetAmount: safeAdvanceOffset,
       netPayableAmount,
-      riskLevel: needsException ? 'medium' : 'low',
-      isAutoPassedCandidate: !needsException && draft.amount <= 15000,
+      riskLevel: computedRiskLevel,
+      isAutoPassedCandidate: !needsException && !hasCriticalFraud && reimbursableAmount <= 15000,
       isOverBudget: !explanation.budgetOk,
-      isOverStandard: explanation.outcome === 'C_OVER_STANDARD',
+      isOverStandard: !coPayApplied && explanation.outcome === 'C_OVER_STANDARD',
+      isPartialReimbursement: coPayApplied || undefined,
       hasDuplicateInvoice: false,
       hasMissingMaterial: false,
       exceptionRequested: needsException,
       exceptionReason: draft.exceptionReason.trim() || undefined,
+      fraudSignals,
       status: nextStatus,
       submittedAt: ts,
       policySnapshot: frozenSnapshot,
@@ -10595,11 +10880,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           operatorId: emp.id,
           operatorName: emp.name,
           operatorRole: emp.title,
-          action: needsException ? '提交超标准/事后例外报销' : '极简引导提交报销',
+          action: coPayApplied
+            ? '提交个人补差价极速报销'
+            : needsException
+            ? '提交超标准/事后例外报销'
+            : '极简引导提交报销',
           reason: [
             `模式：${govProfile.shortLabel}`,
             needsException
               ? `例外说明：${draft.exceptionReason.trim()}（锁定制度快照 ${frozenSnapshot.snapshotId}）`
+              : coPayApplied
+              ? `已确认个人承担超标差额并豁免例外审批（锁定制度快照 ${frozenSnapshot.snapshotId}）`
               : `规则预检全部通过，${explanation.matchedCitations[0] ? `符合《${explanation.matchedCitations[0].policyName}》(${explanation.matchedCitations[0].version})` : '凭证齐全'}`,
             ...extraAuditNotes,
           ].join('；'),
@@ -10907,6 +11198,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         releaseBudgetStatus,
         releaseRemainingReservation,
         decideApproval,
+        batchApproveManagerReimbursements,
         createAccountingVoucher,
         initiateOrAdvancePayment,
         simulatePaymentFailure,

@@ -214,6 +214,7 @@ interface LlmVoucherData {
   ocrSummary: string;
   lineItems: VoucherLineItem[];
   riskSignals: VoucherRiskSignal[];
+  tamperSignals?: string[];
 }
 
 function readFileAsBase64(file: File): Promise<string> {
@@ -295,6 +296,7 @@ export async function parseVoucherFileWithFallback(
           ocrModel: envelope.model,
           lineItems: d.lineItems || [],
           riskSignals: d.riskSignals || [],
+          tamperSignals: Array.isArray(d.tamperSignals) ? d.tamperSignals : [],
         };
 
         const templateForLedger: SimulatedOCRTemplate = {
@@ -319,6 +321,7 @@ export async function parseVoucherFileWithFallback(
             attachmentFormat: mimeType === 'application/pdf' ? 'PDF' : 'JPG',
             lineItems: voucher.lineItems,
             riskSignals: voucher.riskSignals,
+            tamperSignals: voucher.tamperSignals,
             fileName: file.name,
           },
           suggestedCategoryId: voucher.suggestedCategoryId || 'cat-office',

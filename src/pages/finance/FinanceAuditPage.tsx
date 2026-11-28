@@ -18,6 +18,11 @@ import {
 } from 'lucide-react';
 import { MetricStrip, PageHeader, StatusLabel, formatCNY } from '../../components/ui/CommonUI';
 import { generateStructuredAIAnalysis } from '../../engines/aiEngine';
+import {
+  analyzeReimbursementFraudSignals,
+  getReimbursableAmount,
+  hasBlockingOrHighFraudRisk,
+} from '../../engines/fraudDetectionEngine';
 import { checkReimbursementCompliance } from '../../engines/ruleEngine';
 import {
   getReimbursementStatusMeta,
@@ -64,9 +69,27 @@ export const FinanceAuditPage: React.FC = () => {
     '已调整费用归属科目与进项税抵扣属性，核算凭证将按新科目生成。',
   ];
 
+  // 计算单据 5 维反欺诈风控信号
+  const getFraudSignalsForRbm = (r: (typeof state.reimbursements)[number]) => {
+    const items = state.expenseItems.filter((i) => r.expenseItemIds.includes(i.id));
+    const invoices = state.invoices.filter((inv) => items.some((i) => i.invoiceId === inv.id));
+    return analyzeReimbursementFraudSignals({
+      reimbursement: r,
+      items,
+      invoices,
+      allInvoices: state.invoices,
+      allItems: state.expenseItems,
+      allEvents: state.businessEvents,
+      allEmployees: state.employees,
+      allTransactions: state.transactions,
+    });
+  };
+
   // 为每笔单据计算 7 类异常分类标签（确定性规则异常 vs AI 风险提示清晰隔离）
   const classifyReimbursementAnomalies = (r: (typeof state.reimbursements)[number]) => {
     const items = state.expenseItems.filter((i) => r.expenseItemIds.includes(i.id));
+    const fraudSignals = getFraudSignalsForRbm(r);
+    const hasCriticalFraud = hasBlockingOrHighFraudRisk(fraudSignals);
     const hasMissingInvoice = items.some((i) => {
       const cat = state.categories.find((c) => c.id === i.categoryId);
       return cat?.requiresInvoice && !i.invoiceId;
@@ -79,21 +102,25 @@ export const FinanceAuditPage: React.FC = () => {
       });
     const hasVoucherIssue =
       hasMissingInvoice ||
+      fraudSignals.some((s) => s.code === 'FRAUD-AI-TAMPER') ||
       items.some((i) => {
         if (!i.invoiceId) return false;
         const inv = state.invoices.find((x) => x.id === i.invoiceId);
         return inv && inv.verificationStatus === 'mismatch';
       });
     const hasAiRiskHint =
-      !r.hasDuplicateInvoice &&
-      !r.isOverBudget &&
-      (r.riskLevel === 'medium' || r.riskLevel === 'high' || r.totalAmount >= 3000 || r.isOverStandard);
+      hasCriticalFraud ||
+      fraudSignals.length > 0 ||
+      (!r.hasDuplicateInvoice &&
+        !r.isOverBudget &&
+        (r.riskLevel === 'medium' || r.riskLevel === 'high' || r.totalAmount >= 3000 || r.isOverStandard));
     const isNormal =
       !r.hasDuplicateInvoice &&
       !r.isOverBudget &&
       !r.isOverStandard &&
       !hasVoucherIssue &&
       !hasEvidenceMissing &&
+      !hasCriticalFraud &&
       r.riskLevel === 'low';
 
     return {
@@ -104,6 +131,8 @@ export const FinanceAuditPage: React.FC = () => {
       hasDuplicate: r.hasDuplicateInvoice,
       hasEvidenceMissing,
       hasAiRiskHint,
+      hasCriticalFraud,
+      fraudSignals,
     };
   };
 
@@ -121,12 +150,16 @@ export const FinanceAuditPage: React.FC = () => {
       !r.hasDuplicateInvoice &&
       !r.isOverStandard &&
       !r.isOverBudget &&
-      !r.hasMissingMaterial
+      !r.hasMissingMaterial &&
+      !hasBlockingOrHighFraudRisk(getFraudSignalsForRbm(r))
   ).length;
   const riskCount = state.reimbursements.filter(
     (r) =>
       (r.status === 'pending_finance' || r.status === 'pending_exception') &&
-      (r.riskLevel === 'high' || r.hasDuplicateInvoice || r.isOverStandard)
+      (r.riskLevel === 'high' ||
+        r.hasDuplicateInvoice ||
+        r.isOverStandard ||
+        hasBlockingOrHighFraudRisk(getFraudSignalsForRbm(r)))
   ).length;
   const overBudgetCount = state.reimbursements.filter((r) => r.isOverBudget).length;
   const needInfoCount = state.reimbursements.filter(
@@ -235,6 +268,10 @@ export const FinanceAuditPage: React.FC = () => {
       invoices: state.invoices,
       reimbursement: activeRbm,
       forceLatestPolicies: compareLatestPolicy,
+      allItems: state.expenseItems,
+      allEvents: state.businessEvents,
+      allEmployees: state.employees,
+      allTransactions: state.transactions,
     });
 
     const aiInsight = generateStructuredAIAnalysis({
@@ -272,7 +309,8 @@ export const FinanceAuditPage: React.FC = () => {
       !r.hasDuplicateInvoice &&
       !r.isOverStandard &&
       !r.isOverBudget &&
-      !r.hasMissingMaterial
+      !r.hasMissingMaterial &&
+      !hasBlockingOrHighFraudRisk(getFraudSignalsForRbm(r))
   );
 
   const toggleSelect = (id: string) => {
@@ -457,11 +495,19 @@ export const FinanceAuditPage: React.FC = () => {
               const isSelectable =
                 r.status === 'pending_finance' || r.status === 'pending_exception' || r.status === 'need_info';
 
+              const fraudSignals = getFraudSignalsForRbm(r);
+              const hasCriticalFraud = hasBlockingOrHighFraudRisk(fraudSignals);
+              const coPayAmt = r.employeeCoPayAmount || 0;
+              const enterpriseAmt = getReimbursableAmount(r);
+              const effectiveRiskLevel = hasCriticalFraud ? 'high' : r.riskLevel;
+
               const riskFlags: string[] = [];
+              if (hasCriticalFraud) riskFlags.push(`反欺诈高危(${fraudSignals.length})`);
               if (r.hasDuplicateInvoice) riskFlags.push('重复发票');
               if (r.isOverBudget) riskFlags.push('预算异常');
               if (r.isOverStandard) riskFlags.push('规则超标');
               if (r.hasMissingMaterial) riskFlags.push('证据不足');
+              if (coPayAmt > 0) riskFlags.push(`含个人自付 ${formatCNY(coPayAmt)}`);
               if (riskFlags.length === 0) riskFlags.push('正常低风险');
 
               return (
@@ -490,16 +536,16 @@ export const FinanceAuditPage: React.FC = () => {
                         <span className="font-mono text-xs text-slate-500">{r.code}</span>
                         <StatusLabel
                           label={
-                            r.riskLevel === 'high'
+                            effectiveRiskLevel === 'high'
                               ? '高风险'
-                              : r.riskLevel === 'medium'
+                              : effectiveRiskLevel === 'medium'
                               ? '中风险'
                               : '低风险'
                           }
                           tone={
-                            r.riskLevel === 'high'
+                            effectiveRiskLevel === 'high'
                               ? 'danger'
-                              : r.riskLevel === 'medium'
+                              : effectiveRiskLevel === 'medium'
                               ? 'warning'
                               : 'success'
                           }
@@ -513,14 +559,14 @@ export const FinanceAuditPage: React.FC = () => {
                           {emp?.name} · {meta.label}
                         </span>
                         <span className="font-mono tabular-nums font-semibold text-slate-900">
-                          {formatCNY(r.totalAmount)}
+                          {formatCNY(enterpriseAmt)}
                         </span>
                       </div>
                       <div
-                        className={`text-[11px] mt-1 ${
-                          r.riskLevel === 'high'
+                        className={`text-xs mt-1 ${
+                          effectiveRiskLevel === 'high'
                             ? 'text-rose-700 font-medium'
-                            : r.riskLevel === 'medium'
+                            : effectiveRiskLevel === 'medium'
                             ? 'text-amber-700'
                             : 'text-emerald-700'
                         }`}
@@ -563,14 +609,22 @@ export const FinanceAuditPage: React.FC = () => {
 
                   <div className="flex items-center gap-3 shrink-0">
                     <div className="text-right">
-                      <div className="text-[11px] text-slate-400">报销总额</div>
-                      <div className="text-lg font-semibold font-mono tabular-nums text-slate-900">
-                        {formatCNY(activeRbm.totalAmount)}
+                      <div className="text-[11px] text-slate-400">
+                        {(activeRbm.employeeCoPayAmount || 0) > 0 ? '企业实报金额' : '报销总额'}
                       </div>
+                      <div className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                        {formatCNY(getReimbursableAmount(activeRbm))}
+                      </div>
+                      {(activeRbm.employeeCoPayAmount || 0) > 0 && (
+                        <div className="text-xs text-amber-800 tabular-nums">
+                          票面 {formatCNY(activeRbm.totalAmount)} · 自付{' '}
+                          {formatCNY(activeRbm.employeeCoPayAmount || 0)}
+                        </div>
+                      )}
                     </div>
                     <button
                       onClick={() => openTraceModal(activeRbm.businessEventId)}
-                      className="px-3 py-1.5 text-xs font-medium text-blue-700 border border-blue-200 rounded-md hover:bg-blue-50 inline-flex items-center gap-1 whitespace-nowrap"
+                      className="px-3 py-1.5 text-xs font-medium text-teal-700 border border-teal-200 rounded-md hover:bg-teal-50 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                     >
                       <GitBranch className="w-3.5 h-3.5" />
                       <span>全链路追溯</span>
@@ -604,6 +658,126 @@ export const FinanceAuditPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                {/* V1.5 反欺诈风控体检面板（5 维可解释特征层） */}
+                <div className="p-5 text-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-slate-900 inline-flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          hasBlockingOrHighFraudRisk(detail.checkReport.fraudSignals || [])
+                            ? 'bg-rose-600'
+                            : (detail.checkReport.fraudSignals || []).length > 0
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-600'
+                        }`}
+                      />
+                      <span>反欺诈风控体检面板（5 维可解释特征层）</span>
+                    </div>
+                    {hasBlockingOrHighFraudRisk(detail.checkReport.fraudSignals || []) ? (
+                      <span className="font-semibold text-rose-700">
+                        已锁定自动通过与批量审批 · 强制人工复核
+                      </span>
+                    ) : (
+                      <span className="text-emerald-700 font-medium">
+                        {(detail.checkReport.fraudSignals || []).length === 0
+                          ? '5 维体检全绿通过'
+                          : `命中 ${(detail.checkReport.fraudSignals || []).length} 项轻度预警`}
+                      </span>
+                    )}
+                  </div>
+
+                  {(detail.checkReport.fraudSignals || []).length === 0 ? (
+                    <div className="text-slate-600">
+                      未检出高档烟酒/私人礼品敏感明细、跨城时空冲突、同销方连号拆单、PDF/XML 篡改特征或非工作时段异常。
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+                      {(detail.checkReport.fraudSignals || []).map((sig) => (
+                        <div
+                          key={sig.id}
+                          className={`p-3.5 space-y-1 ${
+                            sig.severity === 'block' || sig.severity === 'high'
+                              ? 'bg-rose-50/40'
+                              : 'bg-amber-50/40'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                                  sig.severity === 'block'
+                                    ? 'bg-rose-600'
+                                    : sig.severity === 'high'
+                                    ? 'bg-rose-500'
+                                    : 'bg-amber-500'
+                                }`}
+                              />
+                              <span>
+                                [{sig.code}] {sig.title}
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-3">
+                              {sig.suggestedExclusionAmount && sig.suggestedExclusionAmount > 0 && (
+                                <span className="font-semibold text-rose-700 tabular-nums">
+                                  建议剔除金额：{formatCNY(sig.suggestedExclusionAmount)}
+                                </span>
+                              )}
+                              <span className="text-slate-500">证据字段：{sig.evidenceField}</span>
+                            </div>
+                          </div>
+                          <div className="text-slate-700 leading-relaxed">{sig.detail}</div>
+                          <div className="text-slate-500">处置建议：{sig.suggestedAction}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* V1.5 超标个人补差价四列核定对照（企业预算与总账仅按企业实报金额入账） */}
+                {((activeRbm.employeeCoPayAmount || 0) > 0 || activeRbm.coPayAccepted) && (
+                  <div className="px-5 py-4 bg-teal-50/30 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-teal-950">
+                        超标个人补差价核算拆分（预算占用与总账凭证仅按企业实报金额入账）
+                      </span>
+                      {activeRbm.coPayNote && (
+                        <span className="text-slate-600">{activeRbm.coPayNote}</span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 tabular-nums">
+                      <div>
+                        <div className="text-slate-500">票面原额</div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">
+                          {formatCNY(activeRbm.totalAmount)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">政策限额合计</div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">
+                          {formatCNY(
+                            detail.items.reduce(
+                              (s, i) => s + (i.standardLimitAmount ?? i.reimbursableAmount ?? i.amount),
+                              0
+                            )
+                          )}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">员工自付差额</div>
+                        <div className="text-sm font-semibold text-amber-800 mt-0.5">
+                          {formatCNY(activeRbm.employeeCoPayAmount || 0)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">企业实报金额</div>
+                        <div className="text-sm font-semibold text-teal-800 mt-0.5">
+                          {formatCNY(getReimbursableAmount(activeRbm))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* 8. 确定性规则引擎检查结果 & 9. AI 四层风险分析 */}
                 <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">

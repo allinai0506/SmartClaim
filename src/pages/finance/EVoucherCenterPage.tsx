@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import { formatCNY, MetricStrip, PageHeader, StatusLabel } from '../../components/ui/CommonUI';
 import { SIMULATED_OCR_TEMPLATES } from '../../engines/aiEngine';
+import {
+  analyzeInvoiceFraudSignals,
+  getFraudSummary,
+  matchSensitiveLineItems,
+} from '../../engines/fraudDetectionEngine';
 import { AiExecutionSource, parseVoucherFileWithFallback } from '../../services/aiClient';
 import { usePlatform } from '../../store/PlatformContext';
 import { Invoice } from '../../types/domain';
@@ -181,6 +186,26 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
   const activeArchives = activeInvoice
     ? state.archiveRecords.filter((a) => a.invoiceIds.includes(activeInvoice.id))
     : [];
+  const activeFraudSignals = useMemo(
+    () =>
+      activeInvoice
+        ? analyzeInvoiceFraudSignals({
+            invoice: activeInvoice,
+            allInvoices: state.invoices,
+            allItems: state.expenseItems,
+            allEmployees: state.employees,
+          })
+        : [],
+    [activeInvoice, state.invoices, state.expenseItems, state.employees]
+  );
+  const activeFraudSummary = useMemo(
+    () => getFraudSummary(activeFraudSignals),
+    [activeFraudSignals]
+  );
+  const activeSensitiveNames = useMemo(() => {
+    if (!activeInvoice) return new Set<string>();
+    return new Set(matchSensitiveLineItems(activeInvoice).matches.map((m) => m.lineName));
+  }, [activeInvoice]);
 
   const handleConfirmSplit = () => {
     if (!splitItemId || splitAmount <= 0) return;
@@ -311,18 +336,27 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                 const linkedArchive = state.archiveRecords.find((a) => a.invoiceIds.includes(inv.id));
                 const badge = verificationBadge(inv.verificationStatus);
                 const formatLabel = inv.attachmentFormat || (inv.type === 'vat_electronic' ? 'XML+PDF' : 'PDF');
+                const invFraudSignals = analyzeInvoiceFraudSignals({
+                  invoice: inv,
+                  allInvoices: state.invoices,
+                  allItems: state.expenseItems,
+                  allEmployees: state.employees,
+                });
+                const invFraudSummary = getFraudSummary(invFraudSignals);
                 return (
                   <tr
                     key={inv.id}
                     className={
-                      inv.verificationStatus === 'duplicate' || inv.verificationStatus === 'mismatch'
+                      inv.verificationStatus === 'duplicate' ||
+                      inv.verificationStatus === 'mismatch' ||
+                      invFraudSummary.hasCritical
                         ? 'bg-rose-50/40 hover:bg-rose-50/70'
                         : 'hover:bg-slate-50'
                     }
                   >
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] font-semibold text-blue-700 border border-blue-200 bg-blue-50 px-1.5 py-0.5 rounded">
+                        <span className="font-mono text-[10px] font-semibold text-teal-800 border border-teal-200 bg-teal-50 px-1.5 py-0.5 rounded">
                           {formatLabel}
                         </span>
                         <span className="font-medium text-slate-900">{inv.typeLabel}</span>
@@ -350,13 +384,22 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                     </td>
                     <td className="px-4 py-3">
                       <StatusLabel label={badge.label} tone={badge.tone} />
-                      <div className="text-[10px] text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-slate-500 mt-0.5">
                         {inv.verificationStatus === 'duplicate'
                           ? `与历史票 ${inv.duplicateOfInvoiceId || ''} 撞号`
                           : inv.verificationSource === 'live_llm_ocr'
                           ? '实时多模态识别 · 本地查重'
                           : '本地模拟验真引擎'}
                       </div>
+                      {invFraudSignals.length > 0 && (
+                        <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-rose-600 shrink-0" />
+                          <span>
+                            反欺诈预警 ({invFraudSignals.length})：
+                            {invFraudSignals[0].title}
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       {linkedItems.length === 0 ? (
@@ -552,12 +595,116 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                 </pre>
               )}
 
+              {/* V1.5 电子票据反欺诈体检面板（PDF 元数据、XML 签名、篡改视觉特征、敏感项与连号检测） */}
+              <div
+                className={`border rounded-lg p-4 space-y-3 text-xs ${
+                  activeFraudSummary.hasCritical
+                    ? 'border-rose-200 bg-rose-50/40'
+                    : activeFraudSignals.length > 0
+                    ? 'border-amber-200 bg-amber-50/40'
+                    : 'border-slate-200 bg-slate-50/50'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900 inline-flex items-center gap-2">
+                    <span
+                      className={`h-2 w-2 rounded-full shrink-0 ${
+                        activeFraudSummary.hasCritical
+                          ? 'bg-rose-600'
+                          : activeFraudSignals.length > 0
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-600'
+                      }`}
+                    />
+                    <span>电子票据反欺诈体检面板</span>
+                  </span>
+                  {activeFraudSummary.totalSuggestedExclusion > 0 ? (
+                    <span className="font-semibold text-rose-700 tabular-nums">
+                      建议剔除敏感金额：{formatCNY(activeFraudSummary.totalSuggestedExclusion)}
+                    </span>
+                  ) : (
+                    <span className="text-slate-600">
+                      {activeFraudSignals.length === 0
+                        ? '验签与明细体检通过'
+                        : `检出 ${activeFraudSignals.length} 项风控特征`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
+                  <div>
+                    <div className="text-slate-500">PDF/版式生成器来源</div>
+                    <div
+                      className={`mt-0.5 font-medium ${
+                        activeInvoice.pdfGeneratorMeta &&
+                        /photoshop|canva|wps|illustrator|edited|modified/i.test(
+                          activeInvoice.pdfGeneratorMeta
+                        )
+                          ? 'text-rose-700'
+                          : 'text-slate-800'
+                      }`}
+                    >
+                      {activeInvoice.pdfGeneratorMeta || '国家税务总局数电票标准生成器'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">数电票 XML 签名核验</div>
+                    <div
+                      className={`mt-0.5 font-medium ${
+                        activeInvoice.xmlSignatureValid === false
+                          ? 'text-rose-700'
+                          : 'text-emerald-700'
+                      }`}
+                    >
+                      {activeInvoice.xmlSignatureValid === false
+                        ? '验签失败（疑似后期修改）'
+                        : '签名完整有效（模拟）'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">多模态视觉篡改特征</div>
+                    <div
+                      className={`mt-0.5 font-medium ${
+                        activeInvoice.tamperSignals && activeInvoice.tamperSignals.length > 0
+                          ? 'text-rose-700'
+                          : 'text-slate-800'
+                      }`}
+                    >
+                      {activeInvoice.tamperSignals && activeInvoice.tamperSignals.length > 0
+                        ? `${activeInvoice.tamperSignals.length} 项疑似篡改线索`
+                        : '未见字体/像素重绘异常'}
+                    </div>
+                  </div>
+                </div>
+
+                {activeFraudSignals.length > 0 && (
+                  <div className="divide-y divide-rose-200/60 border-t border-slate-200 pt-2">
+                    {activeFraudSignals.map((sig) => (
+                      <div key={sig.id} className="py-2 first:pt-1 last:pb-0 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-rose-900">
+                            [{sig.code}] {sig.title}
+                          </span>
+                          <span className="text-slate-500">证据字段：{sig.evidenceField}</span>
+                        </div>
+                        <div className="text-slate-700 leading-relaxed">{sig.detail}</div>
+                        <div className="text-slate-500">处置建议：{sig.suggestedAction}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* 多模态提取的票面商品明细与敏感项预警 */}
               {activeInvoice.lineItems && activeInvoice.lineItems.length > 0 && (
                 <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
                   <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                     <span className="font-semibold text-slate-800">
-                      票面商品 / 服务明细（共 {activeInvoice.lineItems.length} 项）
+                      票面商品 / 服务明细（共 {activeInvoice.lineItems.length} 项
+                      {activeSensitiveNames.size > 0
+                        ? ` · 含 ${activeSensitiveNames.size} 项敏感项`
+                        : ''}
+                      ）
                     </span>
                     <span className="text-[11px] text-slate-500">
                       {activeInvoice.verificationSource === 'live_llm_ocr'
@@ -576,30 +723,47 @@ export const EVoucherCenterPage: React.FC<EVoucherCenterPageProps> = ({ scope })
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {activeInvoice.lineItems.map((li, idx) => (
-                        <tr key={idx}>
-                          <td className="px-4 py-2 font-medium text-slate-800">
-                            {li.name}
-                            {li.specification && (
-                              <span className="ml-1 text-[11px] font-normal text-slate-500">
-                                ({li.specification})
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                            {li.quantity ?? '—'}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                            {formatCNY(li.unitPrice, true)}
-                          </td>
-                          <td className="px-4 py-2 text-right tabular-nums font-medium text-slate-900">
-                            {formatCNY(li.amount, true)}
-                          </td>
-                          <td className="px-4 py-2 text-slate-500 tabular-nums">
-                            {li.taxRate || '—'}
-                          </td>
-                        </tr>
-                      ))}
+                      {activeInvoice.lineItems.map((li, idx) => {
+                        const isSensitive = activeSensitiveNames.has(li.name);
+                        return (
+                          <tr key={idx} className={isSensitive ? 'bg-rose-50/60' : undefined}>
+                            <td
+                              className={`px-4 py-2 font-medium ${
+                                isSensitive ? 'text-rose-800' : 'text-slate-800'
+                              }`}
+                            >
+                              {isSensitive && (
+                                <span className="inline-flex items-center gap-1 mr-1.5 text-rose-700 font-semibold">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-rose-600" />
+                                  [敏感项]
+                                </span>
+                              )}
+                              {li.name}
+                              {li.specification && (
+                                <span className="ml-1 text-[11px] font-normal text-slate-500">
+                                  ({li.specification})
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                              {li.quantity ?? '—'}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                              {formatCNY(li.unitPrice, true)}
+                            </td>
+                            <td
+                              className={`px-4 py-2 text-right tabular-nums font-medium ${
+                                isSensitive ? 'text-rose-800 font-semibold' : 'text-slate-900'
+                              }`}
+                            >
+                              {formatCNY(li.amount, true)}
+                            </td>
+                            <td className="px-4 py-2 text-slate-500 tabular-nums">
+                              {li.taxRate || '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

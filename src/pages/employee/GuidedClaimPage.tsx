@@ -1551,6 +1551,47 @@ export const GuidedClaimPage: React.FC = () => {
               </div>
             )}
 
+            {/* 确定性反欺诈与明细风控预检提示 */}
+            {explanation.fraudSignals && explanation.fraudSignals.length > 0 && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-sm font-semibold text-rose-900">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-rose-600 shrink-0" />
+                    <span>风控体检命中 {explanation.fraudSignals.length} 项异常特征（将转入人工复核）</span>
+                  </span>
+                </div>
+                <div className="divide-y divide-rose-200/70">
+                  {explanation.fraudSignals.map((sig) => (
+                    <div key={sig.id} className="py-2 first:pt-0 last:pb-0 text-xs space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-rose-900 inline-flex items-center gap-1.5">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                              sig.severity === 'block' || sig.severity === 'high'
+                                ? 'bg-rose-600'
+                                : 'bg-amber-500'
+                            }`}
+                          />
+                          <span>
+                            [{sig.code}] {sig.title}
+                          </span>
+                        </span>
+                        {sig.suggestedExclusionAmount && sig.suggestedExclusionAmount > 0 && (
+                          <span className="font-semibold text-rose-700 tabular-nums">
+                            建议剔除 ¥{sig.suggestedExclusionAmount.toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-slate-700 leading-relaxed">{sig.detail}</p>
+                      <div className="text-slate-500">
+                        依据字段：{sig.evidenceField} · 建议：{sig.suggestedAction}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* 路径 B：缺少材料/必选治理项 -> 现场一键补齐，补齐后立刻重算进入正常流程 */}
             {explanation.outcome === 'B_MISSING_MATERIAL' && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
@@ -1684,6 +1725,210 @@ export const GuidedClaimPage: React.FC = () => {
               </div>
             )}
 
+            {/* 超标个人补差价（Flexible Co-pay）二选一通道：民企突出极速自付，国企/外企列示四列对照 */}
+            {explanation.coPayEligible && (explanation.suggestedCoPayAmount || 0) > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">
+                      本笔消费超出公司政策标准，请选择处理方式
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {explanation.governanceCoPayMode === 'agile_highlight'
+                        ? '民企敏捷模式：选择个人承担超标差额即可跳过例外特批，按限额极速入账。'
+                        : '按当前治理模式要求，个人补差价将完整记录票面原额、政策限额、个人承担差额与企业实报金额供审计留痕。'}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-amber-800 tabular-nums">
+                    超标差额 ¥{(explanation.suggestedCoPayAmount || 0).toLocaleString()}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateDraft({
+                        acceptOverStandardCoPay: true,
+                        employeeCoPayAmount: explanation.suggestedCoPayAmount || 0,
+                      })
+                    }
+                    className={`text-left rounded-xl border p-4 transition-colors ${
+                      draft.acceptOverStandardCoPay
+                        ? 'border-teal-600 bg-teal-50/50'
+                        : explanation.governanceCoPayMode === 'agile_highlight'
+                        ? 'border-teal-300 bg-teal-50/20 hover:bg-teal-50/40'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-900 inline-flex items-center gap-2">
+                        <span
+                          className={`h-2 w-2 rounded-full shrink-0 ${
+                            draft.acceptOverStandardCoPay ? 'bg-teal-600' : 'bg-slate-300'
+                          }`}
+                        />
+                        <span>个人自付超标差额</span>
+                      </span>
+                      <span className="text-xs font-semibold text-teal-700">
+                        {explanation.governanceCoPayMode === 'agile_highlight'
+                          ? '推荐极速通道'
+                          : '免超标例外'}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+                      个人承担超标部分{' '}
+                      <strong className="text-slate-900 tabular-nums">
+                        ¥{(explanation.suggestedCoPayAmount || 0).toLocaleString()}
+                      </strong>
+                      ，企业按标准实报{' '}
+                      <strong className="text-teal-800 tabular-nums">
+                        ¥
+                        {Math.max(
+                          0,
+                          Number(
+                            (draft.amount - (explanation.suggestedCoPayAmount || 0)).toFixed(2)
+                          )
+                        ).toLocaleString()}
+                      </strong>
+                      ，直接按合规单据流转。
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateDraft({
+                        acceptOverStandardCoPay: false,
+                        employeeCoPayAmount: 0,
+                      })
+                    }
+                    className={`text-left rounded-xl border p-4 transition-colors ${
+                      !draft.acceptOverStandardCoPay
+                        ? 'border-amber-500 bg-amber-50/50'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-900 inline-flex items-center gap-2">
+                        <span
+                          className={`h-2 w-2 rounded-full shrink-0 ${
+                            !draft.acceptOverStandardCoPay ? 'bg-amber-600' : 'bg-slate-300'
+                          }`}
+                        />
+                        <span>按原金额申请例外特批</span>
+                      </span>
+                      <span className="text-xs font-medium text-amber-800">需主管裁量</span>
+                    </div>
+                    <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+                      按消费总额{' '}
+                      <strong className="text-slate-900 tabular-nums">
+                        ¥{draft.amount.toLocaleString()}
+                      </strong>{' '}
+                      提交超标例外说明，由直属主管及财务依据业务原因审慎审批。
+                    </p>
+                  </button>
+                </div>
+
+                {/* 国企强控 / 外企合规（以及所有已勾选自付场景）展示四列核定对照与费用结算明细 */}
+                {(explanation.coPayApplied ||
+                  explanation.governanceCoPayMode === 'strict_four_column') && (
+                  <div className="border-t border-slate-200 pt-4 space-y-3">
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+                      <div className="border-r border-slate-100 pr-2 last:border-r-0">
+                        <div className="text-slate-500">票面原额</div>
+                        <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums">
+                          ¥{draft.amount.toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="border-r border-slate-100 pr-2 last:border-r-0">
+                        <div className="text-slate-500">政策限额</div>
+                        <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums">
+                          ¥{(explanation.standardLimitTotal || 0).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="border-r border-slate-100 pr-2 last:border-r-0">
+                        <div className="text-slate-500">个人承担差额</div>
+                        <div className="mt-1 text-sm font-semibold text-amber-800 tabular-nums">
+                          ¥
+                          {(explanation.coPayApplied
+                            ? explanation.employeeCoPayAmount || 0
+                            : explanation.suggestedCoPayAmount || 0
+                          ).toLocaleString()}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">企业实报金额</div>
+                        <div className="mt-1 text-sm font-semibold text-teal-800 tabular-nums">
+                          ¥
+                          {(explanation.coPayApplied
+                            ? explanation.reimbursableAmount ?? draft.amount
+                            : Math.max(
+                                0,
+                                Number(
+                                  (
+                                    draft.amount - (explanation.suggestedCoPayAmount || 0)
+                                  ).toFixed(2)
+                                )
+                              )
+                          ).toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    {explanation.coPayApplied && (
+                      <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/50 text-xs">
+                        {(() => {
+                          const coPay = explanation.employeeCoPayAmount || 0;
+                          const enterpriseAmt =
+                            explanation.reimbursableAmount ??
+                            Math.max(0, Number((draft.amount - coPay).toFixed(2)));
+                          const rawOffset = draft.enableAdvanceOffset
+                            ? draft.advanceOffsetAmount || 0
+                            : 0;
+                          const clampedOffset = Math.min(rawOffset, enterpriseAmt);
+                          const netPayable = Math.max(
+                            0,
+                            Number((enterpriseAmt - clampedOffset).toFixed(2))
+                          );
+                          return (
+                            <>
+                              <div className="flex items-center justify-between px-3.5 py-2">
+                                <span className="text-slate-600">消费总额</span>
+                                <span className="font-medium text-slate-900 tabular-nums">
+                                  ¥{draft.amount.toLocaleString()}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between px-3.5 py-2">
+                                <span className="text-slate-600">员工自付差额（不计入企业预算与总账）</span>
+                                <span className="font-medium text-amber-800 tabular-nums">
+                                  - ¥{coPay.toLocaleString()}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between px-3.5 py-2">
+                                <span className="text-slate-600">冲销个人借款</span>
+                                <span className="font-medium text-slate-800 tabular-nums">
+                                  {clampedOffset > 0 ? `- ¥${clampedOffset.toLocaleString()}` : '¥0'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between px-3.5 py-2.5 bg-white rounded-b-lg">
+                                <span className="font-semibold text-slate-900">
+                                  预计实付到账（企业实报净额）
+                                </span>
+                                <span className="text-sm font-bold text-teal-800 tabular-nums">
+                                  ¥{netPayable.toLocaleString()}
+                                </span>
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* 路径 C：超出公司标准 / 事后补单例外 -> 清晰展示超标金额 + 现场填写例外说明 */}
             {explanation.outcome === 'C_OVER_STANDARD' && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
@@ -1711,7 +1956,7 @@ export const GuidedClaimPage: React.FC = () => {
                       ? '请简短说明未能提前提交事前申请的客观原因'
                       : '请简短说明为什么超过公司标准（例如：客户现场附近协议酒店满房，临时入住周边商务酒店）'
                   }
-                  className="w-full rounded-lg border border-amber-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border border-amber-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
                 />
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-slate-500">常用说明参考：</span>
@@ -1729,7 +1974,7 @@ export const GuidedClaimPage: React.FC = () => {
                       key={tpl}
                       type="button"
                       onClick={() => updateDraft({ exceptionReason: tpl })}
-                      className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-slate-700 hover:bg-amber-50"
+                      className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-slate-700 hover:bg-amber-50 transition-colors"
                     >
                       {tpl}
                     </button>
@@ -1959,23 +2204,65 @@ export const GuidedClaimPage: React.FC = () => {
                 <dd className="text-right text-amber-950">{draft.exceptionReason}</dd>
               </div>
             )}
-            <div className="flex items-center justify-between px-5 py-4 text-base bg-white rounded-b-xl">
-              <div>
-                <dt className="font-semibold text-slate-900">5. 本次报销总额</dt>
-                {draft.enableAdvanceOffset && (draft.advanceOffsetAmount || 0) > 0 && (
-                  <div className="text-xs text-teal-700 font-mono tabular-nums mt-0.5">
-                    冲销借款 ¥{(draft.advanceOffsetAmount || 0).toLocaleString()} · 预计实付净额 ¥
-                    {Math.max(
-                      0,
-                      Number((draft.amount - (draft.advanceOffsetAmount || 0)).toFixed(2))
-                    ).toLocaleString()}
+            {(() => {
+              const coPay = explanation.coPayApplied ? explanation.employeeCoPayAmount || 0 : 0;
+              const enterpriseAmt = Math.max(0, Number((draft.amount - coPay).toFixed(2)));
+              const rawOffset = draft.enableAdvanceOffset ? draft.advanceOffsetAmount || 0 : 0;
+              const clampedOffset = Math.min(rawOffset, enterpriseAmt);
+              const netPayable = Math.max(0, Number((enterpriseAmt - clampedOffset).toFixed(2)));
+              return (
+                <>
+                  {coPay > 0 && (
+                    <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm bg-teal-50/40">
+                      <dt className="shrink-0 text-teal-900">超标个人自付差额（已确认）</dt>
+                      <dd className="text-right font-semibold text-amber-800 tabular-nums">
+                        - ¥{coPay.toLocaleString()}
+                        {explanation.standardLimitTotal !== undefined && (
+                          <span className="ml-2 text-xs font-normal text-slate-500">
+                            （政策限额 ¥{explanation.standardLimitTotal.toLocaleString()}）
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="px-5 py-4 bg-white rounded-b-xl space-y-2">
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>消费总额</span>
+                      <span className="tabular-nums text-slate-800">
+                        ¥{draft.amount.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>员工自付差额</span>
+                      <span className="tabular-nums text-amber-800">
+                        {coPay > 0 ? `- ¥${coPay.toLocaleString()}` : '¥0'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>冲销个人借款</span>
+                      <span className="tabular-nums text-slate-800">
+                        {clampedOffset > 0 ? `- ¥${clampedOffset.toLocaleString()}` : '¥0'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 text-base">
+                      <div>
+                        <dt className="font-semibold text-slate-900">
+                          5. 预计实付到账（企业实报净额）
+                        </dt>
+                        {coPay > 0 && (
+                          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                            企业承担与预算占用基数：¥{enterpriseAmt.toLocaleString()}
+                          </div>
+                        )}
+                      </div>
+                      <dd className="text-xl font-bold text-teal-800 tabular-nums">
+                        ¥{netPayable.toLocaleString()}
+                      </dd>
+                    </div>
                   </div>
-                )}
-              </div>
-              <dd className="text-xl font-bold text-teal-800 tabular-nums">
-                ¥{draft.amount.toLocaleString()}
-              </dd>
-            </div>
+                </>
+              );
+            })()}
           </dl>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 flex items-center justify-between">

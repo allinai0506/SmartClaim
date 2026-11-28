@@ -283,6 +283,9 @@ export interface ExpenseItem {
   city: string;
   incurredDate: string;
   amount: number;
+  standardLimitAmount?: number; // V1.5 适用费用标准限额（票面超标补差价对照基准）
+  employeeCoPayAmount?: number; // V1.5 员工自付超标差额（不计入企业费用/预算/总账）
+  reimbursableAmount?: number; // V1.5 企业承担实报金额 = round2(amount - employeeCoPayAmount)
   taxAmount: number;
   quantity: number; // 天数、晚数或人次
   unitLabel: string; // '晚' | '次' | '人' | '天' | '件'
@@ -535,8 +538,22 @@ export interface Invoice {
     category: string;
     message: string;
   }[];
+  tamperSignals?: string[]; // V1.5 AI 票面防伪/篡改特征位（字体异常、翻拍、PS痕迹、监制章缺失等）
+  pdfGeneratorMeta?: string; // V1.5 PDF/OFD 元数据生成器标识（如 Adobe Photoshop / 税务数电平台）
+  xmlSignatureValid?: boolean; // V1.5 数电票 XML 税务数字签名校验状态
   fileName: string;
   uploadedAt: string;
+}
+
+export interface FraudRiskSignal {
+  id: string;
+  code: string;
+  severity: 'info' | 'warning' | 'high' | 'block';
+  title: string;
+  detail: string;
+  evidenceField: string;
+  suggestedAction: string;
+  suggestedExclusionAmount?: number;
 }
 
 export type RiskLevel = 'low' | 'medium' | 'high';
@@ -579,8 +596,12 @@ export interface Reimbursement {
   expenseItemIds: string[];
   totalAmount: number;
   approvedAmount: number;
-  advanceOffsetAmount: number; // 借款冲销金额
-  netPayableAmount: number; // 实际应付款金额
+  employeeCoPayAmount?: number; // V1.5 员工自付超标差额（默认 0，严格不进入企业费用/预算/总账/打款）
+  reimbursableAmount?: number; // V1.5 企业承担实报金额 = round2(totalAmount - employeeCoPayAmount)
+  coPayAccepted?: boolean; // V1.5 员工是否已确认自付超标差额走极速通道
+  coPayNote?: string; // V1.5 超标自付说明（含四列核对明细）
+  advanceOffsetAmount: number; // 借款冲销金额（严格 <= reimbursableAmount）
+  netPayableAmount: number; // 实际应付款金额 = round2(reimbursableAmount - advanceOffsetAmount)
   riskLevel: RiskLevel;
   isAutoPassedCandidate: boolean;
   isOverBudget: boolean;
@@ -591,10 +612,11 @@ export interface Reimbursement {
   isPartialReimbursement?: boolean;
   exceptionRequested?: boolean;
   exceptionReason?: string;
+  fraudSignals?: FraudRiskSignal[]; // V1.5 AI 假票与明细级风控特征信号
   status: ReimbursementStatus;
   submittedAt: string;
   withdrawnAt?: string;
-  budgetSettledAmount?: number; // 记录实际冲减预算占用的金额，用于撤销回滚核对
+  budgetSettledAmount?: number; // 记录实际冲减预算占用的金额（以企业实报金额为准），用于撤销回滚核对
   policySnapshot?: PolicySnapshot; // 提交时冻结的制度版本快照（防止后续规则发布篡改在途/历史单据）
   expectedPayDate: string;
   auditLogs: AuditDecisionLog[];

@@ -187,6 +187,11 @@ const VOUCHER_SCHEMA: Schema = {
         required: ['level', 'category', 'message'],
       },
     },
+    tamperSignals: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '伪造或篡改特征线索（字体不一致、排版错位、翻拍/PS痕迹、税务监制章缺失、大小写金额不符等）',
+    },
   },
   required: [
     'voucherType',
@@ -608,12 +613,20 @@ export function createAiRouter(): Router {
           }).filter((r) => Boolean(r.message))
         : [];
 
+      const tamperSignals = Array.isArray(raw.tamperSignals)
+        ? raw.tamperSignals
+            .slice(0, 15)
+            .map((t: unknown) => (typeof t === 'string' ? t.trim().slice(0, 160) : ''))
+            .filter(Boolean)
+        : [];
+
       const sanitized = {
         voucherType,
         voucherTypeLabel:
           typeof raw.voucherTypeLabel === 'string' && raw.voucherTypeLabel.trim()
             ? raw.voucherTypeLabel.trim().slice(0, 40)
             : '电子发票',
+        tamperSignals,
         invoiceNumber:
           typeof raw.invoiceNumber === 'string' ? raw.invoiceNumber.trim().slice(0, 40) : '',
         invoiceCode: typeof raw.invoiceCode === 'string' ? raw.invoiceCode.trim().slice(0, 40) : '',

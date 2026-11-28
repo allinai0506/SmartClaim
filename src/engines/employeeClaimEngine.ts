@@ -7,6 +7,7 @@ import {
   ExpenseCategory,
   ExpensePolicy,
   ExpenseRequest,
+  FraudRiskSignal,
   Invoice,
   PlatformState,
   Project,
@@ -14,6 +15,11 @@ import {
   RuleEvaluationItem,
   Transaction,
 } from '../types/domain';
+import {
+  analyzeInvoiceFraudSignals,
+  hasBlockingOrHighFraudRisk,
+  round2,
+} from './fraudDetectionEngine';
 import {
   PolicySimulationResult,
   SCOPE_LEVEL_LABELS,
@@ -66,6 +72,7 @@ export interface UploadedVoucherDraft {
   ocrModel?: string;
   lineItems?: VoucherLineItem[];
   riskSignals?: VoucherRiskSignal[];
+  tamperSignals?: string[];
 }
 
 export interface MinimalFollowUpQuestion {
@@ -120,6 +127,9 @@ export interface GuidedExpenseDraft {
   mncComplianceConfirmed?: boolean;
   mncExternalOrgTitle?: string;
   autoExpandedReasons?: string[];
+  // V1.5 超标个人补差价（Flexible Co-pay）
+  acceptOverStandardCoPay?: boolean;
+  employeeCoPayAmount?: number;
 }
 
 export interface MatchedPolicyCitation {
@@ -163,6 +173,16 @@ export interface GuidedRuleExplanation {
   alternativeAdvice?: string;
   governanceNotice?: string;
   availableBudgetAmount?: number;
+  // V1.5 超标个人补差价 & 风控透出字段
+  coPayEligible?: boolean;
+  coPayApplied?: boolean;
+  standardLimitTotal?: number;
+  suggestedCoPayAmount?: number;
+  employeeCoPayAmount?: number;
+  reimbursableAmount?: number;
+  governanceCoPayMode?: 'agile_highlight' | 'strict_four_column';
+  coPayBreakdownNote?: string;
+  fraudSignals?: FraudRiskSignal[];
   matchedCitations: MatchedPolicyCitation[];
   ruleOwnerName: string;
   ruleOwnerId: string;
@@ -1201,7 +1221,43 @@ export function evaluateGuidedEmployeeClaim(
     };
   }
 
+  // 4.5 预扫描已上传票据的假票/敏感明细特征（若有高危假票或敏感酒水，禁止个人补差价极速直通）
+  const draftFraudSignals: FraudRiskSignal[] = [];
+  for (const v of draft.vouchers) {
+    const previewInv: Invoice = {
+      id: v.id,
+      invoiceCode: v.invoiceCode || '011002600888',
+      invoiceNumber: v.invoiceNumber,
+      type: v.fileType,
+      typeLabel: v.fileTypeLabel,
+      sellerName: v.sellerName || draft.merchant,
+      sellerTaxId: v.sellerTaxId || '',
+      buyerName: v.buyerName || state.enterpriseName,
+      issueDate: v.issueDate || draft.incurredDate,
+      amount: round2(v.amount - v.taxAmount),
+      taxAmount: v.taxAmount,
+      totalAmount: v.amount,
+      ownerId: employee.id,
+      ocrConfidence: v.ocrConfidence ?? 0.96,
+      verificationStatus: 'verified',
+      lineItems: v.lineItems,
+      riskSignals: v.riskSignals,
+      tamperSignals: v.tamperSignals,
+      fileName: v.fileName,
+      uploadedAt: draft.incurredDate,
+    };
+    const sigs = analyzeInvoiceFraudSignals({
+      invoice: previewInv,
+      allInvoices: [...state.invoices, previewInv],
+      allItems: state.expenseItems,
+      allEmployees: state.employees,
+    });
+    draftFraudSignals.push(...sigs);
+  }
+  const hasDraftFraudCritical = hasBlockingOrHighFraudRisk(draftFraudSignals);
+
   // 5. Path C：超出公司标准（或超预算 / 国企无事前申请事后补单例外）
+  // 支持 V1.5 超标个人补差价（Flexible Co-pay）：仅对可自付的超标提供极速通道，红线/假票/刚性超预算不开放补差价
   const exceptionItem = effectiveResults.find(
     (r) => r.triggered && (r.action === 'require_exception' || r.action === 'warn')
   );
@@ -1216,9 +1272,47 @@ export function evaluateGuidedEmployeeClaim(
     const limitVal = matchedPol?.limitAmount;
     const overage =
       limitVal !== undefined
-        ? Math.max(0, Math.round(((isPerUnit ? unitAmt : primaryEvalAmount) - limitVal) * 100) / 100)
+        ? Math.max(0, round2((isPerUnit ? unitAmt : primaryEvalAmount) - limitVal))
         : undefined;
     const overageUnit = isPerUnit ? matchedPol?.limitUnit : '单';
+
+    const standardLimitTotal =
+      limitVal !== undefined
+        ? round2(isPerUnit ? limitVal * Math.max(1, draft.quantity) : limitVal)
+        : undefined;
+    const suggestedCoPayAmount =
+      standardLimitTotal !== undefined
+        ? round2(Math.max(0, primaryEvalAmount - standardLimitTotal))
+        : 0;
+    const projectedReimbursable = round2(Math.max(0, draft.amount - suggestedCoPayAmount));
+    const isCoPayBudgetSafe = projectedReimbursable <= availableBudget + 0.001;
+    const isBudgetHardBlock = budget?.controlMode === 'hard_block' && !isCoPayBudgetSafe;
+
+    const isStandardOveragePolicy = Boolean(
+      matchedPol &&
+        [
+          'accommodation_standard',
+          'travel_standard',
+          'meal_standard',
+          'hospitality_standard',
+          'transport_standard',
+          'level_standard',
+          'category_rule',
+        ].includes(matchedPol.policyType)
+    );
+
+    const coPayEligible = Boolean(
+      !isSoePostHocOnly &&
+        isStandardOveragePolicy &&
+        suggestedCoPayAmount > 0 &&
+        suggestedCoPayAmount < draft.amount &&
+        !isBudgetHardBlock &&
+        isCoPayBudgetSafe &&
+        !hasDraftFraudCritical
+    );
+
+    const governanceCoPayMode: 'agile_highlight' | 'strict_four_column' =
+      govProfile.id === 'agile_private' ? 'agile_highlight' : 'strict_four_column';
 
     const stdSummary = isSoePostHocOnly
       ? '国企强控模式：先批后花（无事前申请须走事后例外审批）'
@@ -1231,6 +1325,63 @@ export function evaluateGuidedEmployeeClaim(
       ? `¥${Math.round(unitAmt).toLocaleString()}/${matchedPol.limitUnit}（${hasValidSplit ? `同票拆后主明细 ¥${primaryEvalAmount.toLocaleString()}` : `共 ¥${draft.amount.toLocaleString()}`}）`
       : `¥${primaryEvalAmount.toLocaleString()}`;
 
+    const fourColumnNote =
+      standardLimitTotal !== undefined
+        ? `票面原额 ¥${draft.amount.toLocaleString()} · 政策限额 ¥${standardLimitTotal.toLocaleString()} · 个人承担差额 ¥${suggestedCoPayAmount.toLocaleString()} · 企业实报金额 ¥${projectedReimbursable.toLocaleString()}`
+        : `个人承担超标差额 ¥${suggestedCoPayAmount.toLocaleString()} · 企业实报金额 ¥${projectedReimbursable.toLocaleString()}`;
+
+    // V1.5 若员工确认「个人自付超标差额」且满足守恒与非红线前提 -> 自动降级为 Path A 极速通道！
+    if (coPayEligible && draft.acceptOverStandardCoPay) {
+      const updatedBudgetSummary = govProfile.showAvailableBudgetToEmployee
+        ? `部门可用预算余量 ¥${availableBudget.toLocaleString()}（按企业实报 ¥${projectedReimbursable.toLocaleString()} 核验，预算充足）`
+        : '所属部门当前费用额度充足';
+
+      return {
+        outcome: 'A_PASS',
+        canSubmit: true,
+        requiresExceptionReason: false,
+        needsRuleOwnerEscalation: false,
+        headline:
+          govProfile.id === 'agile_private'
+            ? `已启用「个人自付超标差额 ¥${suggestedCoPayAmount.toLocaleString()}」极速通道，无需例外特批`
+            : `已确认个人承担超标差额 ¥${suggestedCoPayAmount.toLocaleString()}，企业按标准实报 ¥${projectedReimbursable.toLocaleString()}`,
+        subheadline:
+          govProfile.id === 'agile_private'
+            ? `企业仅承担政策标准内 ¥${projectedReimbursable.toLocaleString()}，跳过主管/CFO 例外特批，直接进入财务快捷审核`
+            : `${govProfile.shortLabel}已完整留痕四列对照账单并写入不可篡改审计日志，无需触发例外特批`,
+        canReimburseLabel: '个人补差价 · 极速报销',
+        companyStandardSummary: stdSummary,
+        actualSummary: `票面 ¥${draft.amount.toLocaleString()} · 个人自付 ¥${suggestedCoPayAmount.toLocaleString()} · 企业实报 ¥${projectedReimbursable.toLocaleString()}`,
+        overageAmount: overage,
+        overageUnit,
+        whyExplanation:
+          govProfile.id === 'agile_private'
+            ? `本次「${draft.categoryPlainName}」票面金额 ¥${draft.amount.toLocaleString()} 超出公司标准（${stdSummary}）¥${suggestedCoPayAmount.toLocaleString()}。您已选择个人承担超标差额 ¥${suggestedCoPayAmount.toLocaleString()}，企业仅按标准实报 ¥${projectedReimbursable.toLocaleString()} 并只占用 ¥${projectedReimbursable.toLocaleString()} 部门预算，自动豁免主管/CFO 例外审批。`
+            : `按当前「${govProfile.shortLabel}」合规要求，系统已登记完整四列对照明细（${fourColumnNote}）。企业预算、会计总账凭证与银行打款均严格按企业实报金额 ¥${projectedReimbursable.toLocaleString()} 执行，不将个人差额计入企业成本。`,
+        missingMaterials: [],
+        nextStepText: `确认四行账单后即可提交，由 ${financeRuleOwner.name}（财务快捷审核）直接核验打款`,
+        governanceNotice: govProfile.id !== 'agile_private' ? govProfile.employeePolicyHint : undefined,
+        availableBudgetAmount: availableBudget,
+        coPayEligible: true,
+        coPayApplied: true,
+        standardLimitTotal,
+        suggestedCoPayAmount,
+        employeeCoPayAmount: suggestedCoPayAmount,
+        reimbursableAmount: projectedReimbursable,
+        governanceCoPayMode,
+        coPayBreakdownNote: fourColumnNote,
+        fraudSignals: draftFraudSignals,
+        matchedCitations: citations,
+        ruleOwnerName: financeRuleOwner.name,
+        ruleOwnerId: financeRuleOwner.id,
+        estimatedApproverName: financeRuleOwner.name,
+        estimatedApproverRole: '财务快捷审核（个人补差价直通）',
+        budgetOk: true,
+        budgetSummary: updatedBudgetSummary,
+        rawSimulation: sim,
+      };
+    }
+
     return {
       outcome: 'C_OVER_STANDARD',
       canSubmit: true,
@@ -1239,23 +1390,46 @@ export function evaluateGuidedEmployeeClaim(
       headline: isSoePostHocOnly
         ? '您选择了国企事后补单路径，需要填写未提前申请原因后由主管审批'
         : overage !== undefined && overage > 0
-        ? `这笔费用超出公司标准 ¥${overage.toLocaleString()}${overageUnit && overageUnit !== '单' ? `/${overageUnit}` : ''}，需要说明原因后由主管审批`
+        ? `这笔费用超出公司标准 ¥${overage.toLocaleString()}${overageUnit && overageUnit !== '单' ? `/${overageUnit}` : ''}${
+            coPayEligible ? '，可选择个人自付差额极速报销或申请例外特批' : '，需要说明原因后由主管审批'
+          }`
         : '这笔费用触发了公司特殊审核标准，需要补充说明原因',
       subheadline: isSoePostHocOnly
         ? '说明紧急出差或未能提前走事前审批的客观原因，即可发起例外审批'
+        : coPayEligible
+        ? `适用标准 ${stdSummary}：个人自付 ¥${suggestedCoPayAmount.toLocaleString()} 可直接走极速通道，或填写原因按原额申请例外审批`
         : `公司对您的适用标准为 ${stdSummary}，填写实际超标原因即可继续发起例外审批`,
-      canReimburseLabel: isSoePostHocOnly ? '事后补单，需例外审批' : '超标准，可申请例外报销',
+      canReimburseLabel: isSoePostHocOnly
+        ? '事后补单，需例外审批'
+        : coPayEligible
+        ? '超标准 · 可自付差额或例外特批'
+        : '超标准，可申请例外报销',
       companyStandardSummary: stdSummary,
       actualSummary: actSummary,
       overageAmount: overage,
       overageUnit,
       whyExplanation: isSoePostHocOnly
         ? `当前企业运行在「国企强控模式」，要求大额及差旅费用先批后花。您选择了无事前申请的事后补单路径，填写客观原因后将由 ${directManager.name}（${directManager.title}）例外审批后进入财务复核。`
-        : `根据《${exceptionItem!.policyName}》（${exceptionItem!.policyVersion} · 生效日 ${exceptionItem!.effectiveDate}），您所在职级（${employee.jobLevel}）在${draft.city}的${draft.categoryPlainName}标准为 ${stdSummary}。本次实际发生 ${actSummary}${overage ? `，超出标准 ¥${overage.toLocaleString()}` : ''}。按公司规则，这类情况不会直接拒绝，只需说明客观原因（例如旺季满房、靠近客户现场等），由 ${directManager.name}（${directManager.title}）审批通过后即可报销。`,
+        : `根据《${exceptionItem!.policyName}》（${exceptionItem!.policyVersion} · 生效日 ${exceptionItem!.effectiveDate}），您所在职级（${employee.jobLevel}）在${draft.city}的${draft.categoryPlainName}标准为 ${stdSummary}。本次实际发生 ${actSummary}${overage ? `，超出标准 ¥${overage.toLocaleString()}` : ''}。${
+            coPayEligible
+              ? `您可以直接选择「个人承担超标差额 ¥${suggestedCoPayAmount.toLocaleString()}」（企业按 ¥${projectedReimbursable.toLocaleString()} 实报并跳过例外审批），或填写客观原因由 ${directManager.name}（${directManager.title}）例外特批。`
+              : `按公司规则，这类情况不会直接拒绝，只需说明客观原因，由 ${directManager.name}（${directManager.title}）审批通过后即可报销。`
+          }`,
       missingMaterials: [],
-      nextStepText: `在下方填写例外原因后进入下一步，提交后将自动发送给 ${directManager.name} 审批`,
+      nextStepText: coPayEligible
+        ? `勾选「个人自付超标差额 ¥${suggestedCoPayAmount.toLocaleString()}」可立即极速提交，或填写例外说明发送给 ${directManager.name} 审批`
+        : `在下方填写例外原因后进入下一步，提交后将自动发送给 ${directManager.name} 审批`,
       governanceNotice: govProfile.id !== 'agile_private' ? govProfile.employeePolicyHint : undefined,
       availableBudgetAmount: availableBudget,
+      coPayEligible,
+      coPayApplied: false,
+      standardLimitTotal,
+      suggestedCoPayAmount: coPayEligible ? suggestedCoPayAmount : 0,
+      employeeCoPayAmount: 0,
+      reimbursableAmount: draft.amount,
+      governanceCoPayMode,
+      coPayBreakdownNote: coPayEligible ? fourColumnNote : undefined,
+      fraudSignals: draftFraudSignals,
       matchedCitations: citations,
       ruleOwnerName: financeRuleOwner.name,
       ruleOwnerId: financeRuleOwner.id,
@@ -1281,23 +1455,32 @@ export function evaluateGuidedEmployeeClaim(
     canSubmit: true,
     requiresExceptionReason: false,
     needsRuleOwnerEscalation: false,
-    headline: '这笔费用完全符合公司标准，可以直接报销',
-    subheadline: '金额未超标、凭证与合规项齐全、预算充足，确认后即可提交审核并打款',
-    canReimburseLabel: '可以正常报销',
+    headline: hasDraftFraudCritical
+      ? '票面检出高风险风控特征，提交后将强制转入财务人工复核'
+      : '这笔费用完全符合公司标准，可以直接报销',
+    subheadline: hasDraftFraudCritical
+      ? '金额未超标，但反欺诈引擎识别到敏感商品明细或防伪线索，已自动锁定快速通道'
+      : '金额未超标、凭证与合规项齐全、预算充足，确认后即可提交审核并打款',
+    canReimburseLabel: hasDraftFraudCritical ? '需财务人工风控复核' : '可以正常报销',
     companyStandardSummary: standardText,
     actualSummary: `¥${draft.amount.toLocaleString()}（发票已齐全${hasValidSplit ? ' · 一票拆2笔' : ''}）`,
     whyExplanation: primaryPassCitation
-      ? `您提交的「${draft.categoryPlainName}」实际花费 ¥${draft.amount.toLocaleString()}${splitNoteText}，符合公司现行《${primaryPassCitation.policyName}》（${primaryPassCitation.version}，标准：${primaryPassCitation.standardText}），且已满足当前「${govProfile.shortLabel}」管控要求，预计将进入低风险快捷审核通道。`
+      ? `您提交的「${draft.categoryPlainName}」实际花费 ¥${draft.amount.toLocaleString()}${splitNoteText}，符合公司现行《${primaryPassCitation.policyName}》（${primaryPassCitation.version}，标准：${primaryPassCitation.standardText}），且已满足当前「${govProfile.shortLabel}」管控要求${hasDraftFraudCritical ? '，但因票据命中风控特征需财务人工复核' : '，预计将进入低风险快捷审核通道'}。`
       : `该笔「${draft.categoryPlainName}」花费 ¥${draft.amount.toLocaleString()}${splitNoteText}，凭有效电子发票且满足「${govProfile.shortLabel}」要求，可直接进入财务审核。`,
     missingMaterials: [],
-    nextStepText: `点击“确认报销信息”核对关键内容即可提交，预计由 ${financeRuleOwner.name}（财务审核）快速处理`,
+    nextStepText: `点击“确认报销信息”核对关键内容即可提交，预计由 ${financeRuleOwner.name}（${hasDraftFraudCritical ? '财务人工风控复核' : '财务审核'}）处理`,
     governanceNotice: govProfile.id !== 'agile_private' ? govProfile.employeePolicyHint : undefined,
     availableBudgetAmount: availableBudget,
+    coPayEligible: false,
+    coPayApplied: false,
+    employeeCoPayAmount: 0,
+    reimbursableAmount: draft.amount,
+    fraudSignals: draftFraudSignals,
     matchedCitations: citations,
     ruleOwnerName: financeRuleOwner.name,
     ruleOwnerId: financeRuleOwner.id,
     estimatedApproverName: financeRuleOwner.name,
-    estimatedApproverRole: '财务快捷审核',
+    estimatedApproverRole: hasDraftFraudCritical ? '财务人工风控复核' : '财务快捷审核',
     budgetOk: !isOverBudget,
     budgetSummary,
     rawSimulation: sim,
