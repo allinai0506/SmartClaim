@@ -1,16 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
   ArrowRight,
   CheckCircle2,
   ChevronRight,
   Clock,
   FileText,
   Mic,
-  Paperclip,
   Receipt,
   ShieldCheck,
-  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
@@ -55,6 +52,7 @@ export const EmployeeMinimalHome: React.FC = () => {
       id: string;
       kind: 'missing_invoice' | 'need_info' | 'unmatched_personal' | 'card_receipt';
       title: string;
+      tag: string;
       subtitle: string;
       amount: number;
       date: string;
@@ -74,13 +72,14 @@ export const EmployeeMinimalHome: React.FC = () => {
           id: `act-rbm-${r.id}`,
           kind: 'need_info',
           title: r.title,
+          tag: r.status === 'need_info' ? '待补材料' : '草稿',
           subtitle:
             r.status === 'need_info'
               ? '财务需要您补充材料或说明后继续审核'
               : '有一笔尚未提交的报销草稿，确认后即可发出',
           amount: r.totalAmount,
           date: r.submittedAt.slice(0, 10),
-          buttonLabel: r.status === 'need_info' ? '去补充材料' : '继续完成',
+          buttonLabel: r.status === 'need_info' ? '去补充' : '继续完成',
           refId: r.id,
         });
       });
@@ -100,7 +99,8 @@ export const EmployeeMinimalHome: React.FC = () => {
         actions.push({
           id: `act-item-${item.id}`,
           kind: 'missing_invoice',
-          title: `${item.merchant}（缺少电子发票）`,
+          title: item.merchant,
+          tag: '缺发票',
           subtitle: '补传电子发票后即可提交报销',
           amount: item.amount,
           date: item.incurredDate,
@@ -125,11 +125,12 @@ export const EmployeeMinimalHome: React.FC = () => {
         actions.push({
           id: `act-txn-${t.id}`,
           kind: 'unmatched_personal',
-          title: `待确认消费：${t.merchant}`,
-          subtitle: '确认是否为因公垫付费用，确认后一键发起报销',
+          title: t.merchant,
+          tag: '待确认',
+          subtitle: '确认是否为因公垫付，确认后一键发起报销',
           amount: t.amount,
           date: t.transactedAt.slice(0, 10),
-          buttonLabel: '去确认报销',
+          buttonLabel: '去确认',
           refId: t.id,
         });
       });
@@ -150,8 +151,9 @@ export const EmployeeMinimalHome: React.FC = () => {
         actions.push({
           id: `act-card-${t.id}`,
           kind: 'card_receipt',
-          title: `公司卡消费缺发票：${t.merchant}`,
-          subtitle: '公司卡已直接付款，无需个人报销，只需补传发票归档',
+          title: t.merchant,
+          tag: '公司卡补票',
+          subtitle: '公司卡已直付，无需个人报销，补传发票即可归档',
           amount: t.amount,
           date: t.transactedAt.slice(0, 10),
           buttonLabel: '补传发票',
@@ -269,7 +271,7 @@ export const EmployeeMinimalHome: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-[1060px] pt-3 pb-12">
-      {/* 上半部：Linear 极简单层进入——问候语融入输入提示，直奔报销核心动作 */}
+      {/* 上半部：全场唯一主角——纯白微浮感智能报销输入区（含顶部一体化上下文提醒 + 主次分明工具栏） */}
       <section
         aria-label="我要报销"
         onDragOver={(e) => {
@@ -282,20 +284,92 @@ export const EmployeeMinimalHome: React.FC = () => {
           setIsDragging(false);
           handleFileChosen(e.dataTransfer.files);
         }}
-        className={`transition-colors ${isDragging ? 'rounded-2xl bg-teal-50/40 p-2 -m-2' : ''}`}
       >
-        {/* 唯一的柔和底色输入主焦区（问候与提示融为一体，输入即退场） */}
-        <div className="rounded-2xl bg-[#F6F8F8] p-4 ring-1 ring-inset ring-slate-200/85 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/75 transition">
-          <textarea
-            value={quickText}
-            onChange={(e) => setQuickText(e.target.value)}
-            rows={3}
-            placeholder={`你好，${currentEmployee.name}，这次想报销什么费用？可拖入发票，或直接描述（例：北京拜访客户打车 180 元，已有发票）`}
-            className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
-          />
+        <div
+          className={`rounded-2xl border bg-white overflow-hidden transition-all ${
+            isDragging
+              ? 'border-teal-500 ring-2 ring-teal-500/20 shadow-[0_8px_28px_-6px_rgba(15,118,110,0.16)]'
+              : 'border-slate-200/95 shadow-[0_2px_14px_-4px_rgba(15,23,42,0.07),0_1px_2px_rgba(15,23,42,0.04)] focus-within:border-teal-600/75 focus-within:shadow-[0_6px_24px_-6px_rgba(15,118,110,0.14),0_1px_3px_rgba(15,23,42,0.05)]'
+          }`}
+        >
+          {/* 顶部一体化个人前置上下文细条（仅存在待核销借款 / 已批申请 / 部门控额时按需浮现） */}
+          {hasContextStrip && (
+            <div
+              aria-label="与本次报销相关的个人提醒"
+              className="flex flex-wrap items-center gap-x-6 gap-y-1.5 border-b border-slate-100 bg-[#F8FAFA] px-5 py-2.5 text-xs"
+            >
+              {openAdvanceTotal > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-teal-600 shrink-0" aria-hidden="true" />
+                  <span className="text-slate-500">未核销借款</span>
+                  <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                    ¥{openAdvanceTotal.toLocaleString()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => startGuidedClaim({ enableAdvanceOffset: true })}
+                    className="ml-0.5 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+                  >
+                    一键冲销 →
+                  </button>
+                </div>
+              )}
 
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3">
-            <div className="flex flex-wrap items-center gap-1">
+              {openAdvanceTotal > 0 && approvedPendingRequests.length > 0 && (
+                <span className="hidden sm:block h-3 w-px bg-slate-200/90" aria-hidden="true" />
+              )}
+
+              {approvedPendingRequests.length > 0 && (
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 shrink-0" aria-hidden="true" />
+                  <span className="text-slate-500 shrink-0">
+                    已批申请 ({approvedPendingRequests.length})
+                  </span>
+                  <span className="truncate font-medium text-slate-800 max-w-[260px]">
+                    {approvedPendingRequests[0].title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startGuidedClaim({ expenseRequestId: approvedPendingRequests[0].id })
+                    }
+                    className="ml-0.5 shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+                  >
+                    按此报销 →
+                  </button>
+                </div>
+              )}
+
+              {govProfile.showAvailableBudgetToEmployee && deptAvailableBudget !== null && (
+                <>
+                  <span className="hidden sm:block h-3 w-px bg-slate-200/90" aria-hidden="true" />
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500">
+                      部门预算余量 ({govProfile.shortLabel})
+                    </span>
+                    <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                      ¥{deptAvailableBudget.toLocaleString()}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* 核心输入区（15px 高对比度引导语，稳稳撑住首屏第一落点） */}
+          <div className="px-5 pt-4 pb-3">
+            <textarea
+              value={quickText}
+              onChange={(e) => setQuickText(e.target.value)}
+              rows={3}
+              placeholder={`你好，${currentEmployee.name}，这次想报销什么费用？可拖入发票，或直接描述（例：北京拜访客户打车 180 元，已有发票）`}
+              className="w-full resize-none bg-transparent text-[15px] text-slate-900 placeholder:text-slate-500/80 focus:outline-none leading-relaxed"
+            />
+          </div>
+
+          {/* 底部主次分明的沉底工具栏：左（高频上传主按钮 + 低频轻辅助） ｜ 右（手动填单 + 主 CTA） */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-[#F8FAFA]/90 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -304,13 +378,23 @@ export const EmployeeMinimalHome: React.FC = () => {
                 className="hidden"
                 onChange={(e) => handleFileChosen(e.target.files)}
               />
+              {/* 高频第一动作：质感纯白按钮 */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-200/60 hover:text-slate-900"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-[0_1px_1px_rgba(15,23,42,0.03)] transition hover:border-teal-300 hover:text-teal-800"
               >
-                <Upload className="h-3.5 w-3.5 text-slate-500" />
+                <Upload className="h-3.5 w-3.5 text-teal-700" />
                 上传发票
+              </button>
+              {/* 次级辅助动作：无框轻按钮 */}
+              <button
+                type="button"
+                onClick={() => startGuidedClaim({ text: '' })}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/55 hover:text-slate-900"
+              >
+                <Receipt className="h-3.5 w-3.5 text-slate-400" />
+                导入消费
               </button>
               <button
                 type="button"
@@ -318,148 +402,76 @@ export const EmployeeMinimalHome: React.FC = () => {
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                   isVoiceListening
                     ? 'bg-teal-50 text-teal-800'
-                    : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                    : 'text-slate-500 hover:bg-slate-200/55 hover:text-slate-900'
                 }`}
               >
-                <Mic className="h-3.5 w-3.5 text-slate-500" />
+                <Mic className="h-3.5 w-3.5 text-slate-400" />
                 {isVoiceListening ? '正在聆听…' : '语音描述'}
               </button>
-              <button
-                type="button"
-                onClick={() => startGuidedClaim({ text: '' })}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-200/60 hover:text-slate-900"
-              >
-                <Receipt className="h-3.5 w-3.5 text-slate-500" />
-                导入消费
-              </button>
-              <span className="mx-1 h-3.5 w-px bg-slate-200/90 hidden sm:inline-block" aria-hidden="true" />
+            </div>
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => startGuidedClaim()}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-900"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/55 hover:text-slate-900 whitespace-nowrap"
               >
                 <FileText className="h-3.5 w-3.5 text-slate-400" />
                 手动填单
               </button>
+              <button
+                type="button"
+                onClick={handleStartWithText}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-teal-800 whitespace-nowrap"
+              >
+                帮我检查并报销
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={handleStartWithText}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-teal-800 whitespace-nowrap"
-            >
-              帮我检查并报销
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
           </div>
         </div>
 
-        {/* 轻量示例快捷项（无框） */}
-        <div className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-slate-400">
-          <span className="inline-flex items-center gap-1 text-slate-500 mr-1">
-            <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-            试试：
-          </span>
+        {/* 唯一的轻量常用快捷场景行（去演示脚本括号，真实自然） */}
+        <div className="mt-3 px-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-400">
+          <span className="text-slate-400">常用场景</span>
           {GUIDED_DEMO_SCENARIOS.slice(0, 3).map((preset, idx) => (
             <React.Fragment key={preset.id}>
-              {idx > 0 && <span className="text-slate-300 select-none">·</span>}
+              {idx > 0 && <span className="text-slate-200 select-none">/</span>}
               <button
                 type="button"
                 onClick={() => startGuidedClaim({ presetId: preset.id })}
-                className="rounded-md px-1.5 py-0.5 text-xs text-slate-600 transition hover:bg-teal-50 hover:text-teal-800"
+                className="rounded-md px-1.5 py-0.5 text-xs text-slate-500 transition hover:bg-[#F4F7F7] hover:text-teal-800"
               >
                 {preset.id === 'A'
-                  ? '打车 180 元（正常）'
+                  ? '市内打车'
                   : preset.id === 'B'
-                  ? '耗材 420 元（暂无票）'
-                  : '北京酒店 850 元（超标）'}
+                  ? '办公耗材'
+                  : '差旅住宿'}
               </button>
             </React.Fragment>
           ))}
         </div>
-
-        {/* 个人快捷前置行（纯白画布细线排布，无独立外框与灰底缝隙） */}
-        {hasContextStrip && (
-          <div
-            aria-label="与本次报销相关的个人提醒"
-            className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-2.5 border-t border-slate-100 pt-4 text-xs"
-          >
-            {openAdvanceTotal > 0 && (
-              <div className="flex items-center gap-3">
-                <span className="text-slate-500">未核销借款</span>
-                <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
-                  ¥{openAdvanceTotal.toLocaleString()}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => startGuidedClaim({ enableAdvanceOffset: true })}
-                  className="font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
-                >
-                  一键冲销 →
-                </button>
-              </div>
-            )}
-
-            {openAdvanceTotal > 0 && approvedPendingRequests.length > 0 && (
-              <span className="hidden sm:block h-3.5 w-px bg-slate-200" aria-hidden="true" />
-            )}
-
-            {approvedPendingRequests.length > 0 && (
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-slate-500 shrink-0">
-                  已批申请 ({approvedPendingRequests.length})
-                </span>
-                <span className="truncate font-medium text-slate-800 max-w-[280px]">
-                  {approvedPendingRequests[0].title}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    startGuidedClaim({ expenseRequestId: approvedPendingRequests[0].id })
-                  }
-                  className="shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
-                >
-                  按此报销 →
-                </button>
-              </div>
-            )}
-
-            {govProfile.showAvailableBudgetToEmployee && deptAvailableBudget !== null && (
-              <>
-                <span className="hidden sm:block h-3.5 w-px bg-slate-200" aria-hidden="true" />
-                <div className="flex items-center gap-2.5">
-                  <span className="text-slate-500">
-                    部门预算余量 ({govProfile.shortLabel})
-                  </span>
-                  <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
-                    ¥{deptAvailableBudget.toLocaleString()}
-                  </span>
-                </div>
-              </>
-            )}
-          </div>
-        )}
       </section>
 
-      {/* 纯白画布通栏细线分隔（无灰沟、无圆角盒子碰撞） */}
-      <hr className="my-8 border-slate-200/80" />
+      {/* 纯白画布通栏细线分隔 */}
+      <hr className="my-8 border-slate-200/75" />
 
-      {/* 下半部：纯白画布左右对称双栏（无卡片外框，极简线条排布） */}
+      {/* 下半部：左右完全同构的瑞士网格双栏（统一状态点 + 两行左对齐 + 金额日期右对齐叠排） */}
       <section aria-label="我的报销进度与待处理事项">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-0 lg:divide-x lg:divide-slate-200/75">
           {/* 左栏：我的报销进度 */}
           <div className="lg:pr-8 min-w-0">
-            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-[15px] font-semibold text-slate-900">我的报销进度</h2>
-                <span className="text-xs text-slate-400 tabular-nums">
+                <h2 className="text-sm font-semibold text-slate-900">我的报销进度</h2>
+                <span className="text-xs text-slate-400 font-mono tabular-nums">
                   {myReimbursements.length + myEscalations.length}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setActivePage('emp-expenses')}
-                className="shrink-0 text-xs font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+                className="shrink-0 text-xs font-medium text-slate-500 hover:text-teal-700 transition-colors whitespace-nowrap"
               >
                 查看全部
               </button>
@@ -475,30 +487,41 @@ export const EmployeeMinimalHome: React.FC = () => {
                     setSelectedReimbId(null);
                     setSelectedTicketId(ticket.id);
                   }}
-                  className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-3 py-4 -mx-3 px-3 rounded-xl text-left transition hover:bg-[#F7F9F9]"
+                  className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl text-left transition hover:bg-[#F7F9F9]"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium text-slate-900">
-                        {ticket.title}
-                      </span>
-                      <span className="shrink-0 text-xs font-medium text-indigo-700">
-                        {ticket.status === 'pending_rule_owner'
-                          ? '规则确认中'
-                          : ticket.status === 'resolved_allow'
-                          ? '财务已确认可报'
-                          : '财务已确认不可报'}
-                      </span>
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium text-slate-900">
+                          {ticket.title}
+                        </span>
+                        <span className="shrink-0 text-xs font-medium text-indigo-700">
+                          {ticket.status === 'pending_rule_owner'
+                            ? '规则确认中'
+                            : ticket.status === 'resolved_allow'
+                            ? '确认可报'
+                            : '确认不可报'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-slate-500">
+                        {ticket.ruleOwnerName} · {ticket.createdAt}
+                      </p>
                     </div>
-                    <p className="mt-1 truncate text-xs text-slate-500">
-                      {ticket.ruleOwnerName} · {ticket.createdAt}
-                    </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
-                      ¥{ticket.amount.toLocaleString()}
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <div className="text-right">
+                      <div className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                        ¥{ticket.amount.toLocaleString()}
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                        {ticket.createdAt.slice(0, 10)}
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-slate-300" />
                   </div>
                 </button>
               ))}
@@ -510,6 +533,16 @@ export const EmployeeMinimalHome: React.FC = () => {
               ) : (
                 myReimbursements.slice(0, 4).map((r) => {
                   const info = mapReimbursementToConsumerProgress(r.status, state, r.id);
+                  const dotClass =
+                    info.tone === 'emerald'
+                      ? 'bg-emerald-500'
+                      : info.tone === 'blue'
+                      ? 'bg-teal-600'
+                      : info.tone === 'amber'
+                      ? 'bg-amber-500'
+                      : info.tone === 'rose'
+                      ? 'bg-rose-500'
+                      : 'bg-slate-400';
                   const toneClass =
                     info.tone === 'emerald'
                       ? 'text-emerald-700'
@@ -529,22 +562,28 @@ export const EmployeeMinimalHome: React.FC = () => {
                         setSelectedTicketId(null);
                         setSelectedReimbId(r.id);
                       }}
-                      className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-3 py-4 -mx-3 px-3 rounded-xl text-left transition hover:bg-[#F7F9F9]"
+                      className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl text-left transition hover:bg-[#F7F9F9]"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-medium text-slate-900">
-                            {r.title}
-                          </span>
-                          <span className={`shrink-0 text-xs font-medium ${toneClass}`}>
-                            {info.stage}
-                          </span>
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span
+                          className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium text-slate-900">
+                              {r.title}
+                            </span>
+                            <span className={`shrink-0 text-xs font-medium ${toneClass}`}>
+                              {info.stage}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-slate-500">
+                            {info.handlerName} · {info.stayReason}
+                          </p>
                         </div>
-                        <p className="mt-1 truncate text-xs text-slate-500">
-                          {info.handlerName} · {info.stayReason}
-                        </p>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-2.5">
                         <div className="text-right">
                           <div className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
                             ¥{r.totalAmount.toLocaleString()}
@@ -553,7 +592,7 @@ export const EmployeeMinimalHome: React.FC = () => {
                             {r.submittedAt.slice(0, 10)}
                           </div>
                         </div>
-                        <ChevronRight className="h-4 w-4 text-slate-400" />
+                        <ChevronRight className="h-4 w-4 text-slate-300" />
                       </div>
                     </button>
                   );
@@ -562,13 +601,18 @@ export const EmployeeMinimalHome: React.FC = () => {
             </div>
           </div>
 
-          {/* 右栏：我需要处理（默认展示前 3 项，超出可原地展开） */}
+          {/* 右栏：我需要处理（与左栏完全统一的排版骨架与金额日期对齐方式） */}
           <div className="lg:pl-8 min-w-0">
-            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
-              <h2 className="text-[15px] font-semibold text-slate-900">我需要处理</h2>
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-sm font-semibold text-slate-900">我需要处理</h2>
+                <span className="text-xs text-slate-400 font-mono tabular-nums">
+                  {employeeActionItems.length}
+                </span>
+              </div>
               {employeeActionItems.length > 0 ? (
-                <span className="shrink-0 text-xs font-medium text-amber-700 tabular-nums whitespace-nowrap">
-                  {employeeActionItems.length} 项待处理
+                <span className="shrink-0 text-xs font-medium text-amber-700/90 whitespace-nowrap">
+                  待补充或确认
                 </span>
               ) : (
                 <span className="shrink-0 text-xs text-emerald-700">已清零</span>
@@ -576,7 +620,7 @@ export const EmployeeMinimalHome: React.FC = () => {
             </div>
 
             {employeeActionItems.length === 0 ? (
-              <div className="flex items-center justify-center gap-2.5 py-10 text-sm text-slate-500">
+              <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                 <span>目前没有需要您处理的事项</span>
               </div>
@@ -585,38 +629,43 @@ export const EmployeeMinimalHome: React.FC = () => {
                 {visibleActionItems.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-3 py-4 -mx-3 px-3 rounded-xl transition hover:bg-[#F7F9F9]"
+                    className="flex items-center justify-between gap-4 py-3.5 -mx-3 px-3 rounded-xl transition hover:bg-[#F7F9F9]"
                   >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                        {item.kind === 'missing_invoice' || item.kind === 'card_receipt' ? (
-                          <Paperclip className="h-4 w-4" />
-                        ) : (
-                          <AlertCircle className="h-4 w-4" />
-                        )}
-                      </div>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span
+                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                        aria-hidden="true"
+                      />
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-slate-900">
-                          {item.title}
-                        </div>
-                        <p className="mt-1 truncate text-xs text-slate-500">
-                          <span className="font-mono tabular-nums text-slate-700 font-medium">
-                            ¥{item.amount.toLocaleString()}
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-medium text-slate-900">
+                            {item.title}
                           </span>
-                          <span className="mx-1.5 text-slate-300">·</span>
-                          <span className="font-mono tabular-nums text-slate-400">{item.date}</span>
-                          <span className="mx-1.5 text-slate-300">·</span>
-                          <span>{item.subtitle}</span>
-                        </p>
+                          <span className="shrink-0 text-xs font-medium text-amber-700/90">
+                            {item.tag}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">{item.subtitle}</p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleActionClick(item)}
-                      className="shrink-0 rounded-lg bg-slate-100/90 px-3 py-1.5 text-xs font-medium text-slate-800 transition hover:bg-teal-50 hover:text-teal-800 whitespace-nowrap"
-                    >
-                      {item.buttonLabel}
-                    </button>
+
+                    <div className="flex shrink-0 items-center gap-3">
+                      <div className="text-right">
+                        <div className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                          ¥{item.amount.toLocaleString()}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                          {item.date}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleActionClick(item)}
+                        className="shrink-0 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800 whitespace-nowrap"
+                      >
+                        {item.buttonLabel}
+                      </button>
+                    </div>
                   </div>
                 ))}
 

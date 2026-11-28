@@ -458,11 +458,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           >
             云
           </span>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold tracking-tight text-slate-900 whitespace-nowrap truncate">
+          <div className="min-w-0 leading-tight">
+            <div className="text-[13px] font-semibold tracking-tight text-slate-900 whitespace-nowrap truncate">
               云枢智费
             </div>
-            <div className="text-[11px] text-slate-500 truncate">{state.enterpriseName}</div>
+            <div className="text-[10.5px] text-slate-500 truncate mt-0.5">{state.enterpriseName}</div>
           </div>
         </button>
         <button
@@ -473,39 +473,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <X className="w-4 h-4" />
         </button>
       </div>
-
-      {state.currentRole === 'employee' && (
-        <div className="px-3.5 pt-3.5 pb-1 shrink-0">
-          <div
-            role="group"
-            aria-label="员工端视图模式"
-            className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100/90 p-1 border border-slate-200/70"
-          >
-            <button
-              type="button"
-              onClick={() => setEmployeeUiMode('minimal')}
-              className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                state.employeeUiMode === 'minimal'
-                  ? 'bg-white text-teal-800 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              极简模式
-            </button>
-            <button
-              type="button"
-              onClick={() => setEmployeeUiMode('pro')}
-              className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                state.employeeUiMode === 'pro'
-                  ? 'bg-white text-teal-800 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              专业工作台
-            </button>
-          </div>
-        </div>
-      )}
 
       <nav className="flex-1 overflow-y-auto px-3.5 py-4 space-y-5">
         {visibleGroups.map((group) => (
@@ -557,6 +524,30 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         ))}
       </nav>
+
+      {state.currentRole === 'employee' && (
+        <div className="px-3.5 pb-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() =>
+              setEmployeeUiMode(state.employeeUiMode === 'minimal' ? 'pro' : 'minimal')
+            }
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200/55 hover:text-slate-900 transition-colors"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              {state.employeeUiMode === 'minimal' ? (
+                <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+              )}
+              <span className="truncate">
+                {state.employeeUiMode === 'minimal' ? '切换专业工作台' : '返回极简模式'}
+              </span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </button>
+        </div>
+      )}
 
       <div className="p-3 border-t border-slate-200/80 bg-[#F2F5F5]/65 shrink-0">
         <div className="flex items-center justify-between gap-2">
@@ -656,6 +647,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 ))}
               </select>
             </div>
+
+            <span className="hidden sm:block h-3.5 w-px bg-slate-200/80 mx-0.5" aria-hidden="true" />
 
             {/* Role Switcher Segmented Bar */}
             <div className="hidden sm:flex items-center p-0.5 bg-slate-100/80 rounded-md border border-slate-200/60 shrink-0">
