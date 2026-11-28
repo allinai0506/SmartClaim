@@ -29,7 +29,6 @@ export const EmployeeMinimalHome: React.FC = () => {
     state,
     startGuidedClaim,
     setActivePage,
-    setEmployeeUiMode,
     attachMatchedSimulatedInvoice,
     attachInvoiceToCardTransaction,
   } = usePlatform();
@@ -39,6 +38,7 @@ export const EmployeeMinimalHome: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [selectedReimbId, setSelectedReimbId] = useState<string | null>(null);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [showAllActions, setShowAllActions] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const currentEmployee = useMemo(
@@ -263,38 +263,13 @@ export const EmployeeMinimalHome: React.FC = () => {
     }
   };
 
-  return (
-    <div className="mx-auto max-w-4xl space-y-8 pb-10">
-      {/* 顶部极简问候（无 KPI 条、无 ERP 指标墙） */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            你好，{currentEmployee.name}
-          </h1>
-          <p className="mt-1.5 text-sm text-slate-500">
-            不用背制度，也不用填复杂表单——告诉系统花了什么钱，我们来判断怎么报销。
-          </p>
-        </div>
-        <div className="flex items-center gap-3 text-xs text-slate-500">
-          <button
-            type="button"
-            onClick={() => setActivePage('emp-policy-help')}
-            className="font-medium text-slate-600 underline-offset-4 hover:text-teal-700 hover:underline transition-colors"
-          >
-            AI 制度问答
-          </button>
-          <span className="text-slate-300">·</span>
-          <button
-            type="button"
-            onClick={() => setEmployeeUiMode('pro')}
-            className="font-medium text-teal-700 underline-offset-4 hover:text-teal-800 hover:underline transition-colors"
-          >
-            需要复杂台账？切换专业工作台
-          </button>
-        </div>
-      </div>
+  const visibleActionItems = showAllActions
+    ? employeeActionItems
+    : employeeActionItems.slice(0, 3);
 
-      {/* 区域一：我要报销（主入口焦点区） */}
+  return (
+    <div className="mx-auto max-w-[1060px] pt-2 pb-12">
+      {/* 上半部：纯白画布上的极简报销主入口（去外盒、去重复菜单、单焦点） */}
       <section
         aria-label="我要报销"
         onDragOver={(e) => {
@@ -307,38 +282,37 @@ export const EmployeeMinimalHome: React.FC = () => {
           setIsDragging(false);
           handleFileChosen(e.dataTransfer.files);
         }}
-        className={`rounded-2xl border bg-white p-6 sm:p-7 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-colors ${
-          isDragging ? 'border-teal-500 bg-teal-50/40' : 'border-slate-200/85'
-        }`}
+        className={`transition-colors ${isDragging ? 'rounded-2xl bg-teal-50/40 p-2 -m-2' : ''}`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">我要报销</h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              拖入发票、说一句话，或直接描述发生了什么费用
-            </p>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-[22px] font-semibold tracking-tight text-slate-900">
+              你好，{currentEmployee.name}
+            </h1>
+            <span className="text-sm text-slate-400">发起报销</span>
           </div>
           <button
             type="button"
             onClick={() => startGuidedClaim()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/60 hover:text-teal-800 whitespace-nowrap"
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition hover:text-teal-700 whitespace-nowrap"
           >
-            打开空白报销向导
+            打开空白向导
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="mt-5 rounded-xl border border-slate-200/90 bg-slate-50/60 p-4 focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/12 transition">
+        {/* 唯一的柔和底色输入主焦区（在纯白页面上自然突出，无外盒套内盒） */}
+        <div className="mt-4 rounded-2xl bg-[#F6F8F8] p-4 ring-1 ring-inset ring-slate-200/85 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-600/75 transition">
           <textarea
             value={quickText}
             onChange={(e) => setQuickText(e.target.value)}
             rows={2}
-            placeholder="例如：上周我去北京拜访客户，自己垫付了180元打车费，已经取得发票，现在想报销。"
+            placeholder="拖入发票、说一句话，或描述发生了什么费用（例：北京拜访客户打车 180 元，已有发票）"
             className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
           />
 
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 pt-3.5">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3">
+            <div className="flex flex-wrap items-center gap-1">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -350,30 +324,30 @@ export const EmployeeMinimalHome: React.FC = () => {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-200/60 hover:text-slate-900"
               >
                 <Upload className="h-3.5 w-3.5 text-slate-500" />
-                上传发票 / 电子凭证
+                上传发票
               </button>
               <button
                 type="button"
                 onClick={handleSimulatedVoice}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                   isVoiceListening
-                    ? 'border-teal-300 bg-teal-50 text-teal-800'
-                    : 'border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                    ? 'bg-teal-50 text-teal-800'
+                    : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
                 }`}
               >
-                <Mic className="h-3.5 w-3.5" />
-                {isVoiceListening ? '正在听您说话…' : '语音描述'}
+                <Mic className="h-3.5 w-3.5 text-slate-500" />
+                {isVoiceListening ? '正在聆听…' : '语音描述'}
               </button>
               <button
                 type="button"
                 onClick={() => startGuidedClaim({ text: '' })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-200/60 hover:text-slate-900"
               >
                 <Receipt className="h-3.5 w-3.5 text-slate-500" />
-                从消费记录导入
+                导入消费
               </button>
             </div>
 
@@ -388,260 +362,286 @@ export const EmployeeMinimalHome: React.FC = () => {
           </div>
         </div>
 
-        {/* 首次报销引导示例（轻量化、零术语） */}
-        <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+        {/* 轻量示例快捷项（无框） */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-slate-400">
+          <span className="inline-flex items-center gap-1 text-slate-500 mr-1">
             <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-            第一次报销？可以直接试试：
+            试试：
           </span>
-          {GUIDED_DEMO_SCENARIOS.slice(0, 3).map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => startGuidedClaim({ presetId: preset.id })}
-              className="rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1 text-left text-xs text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800"
-            >
-              {preset.id === 'A'
-                ? '打车 180 元（正常报销）'
-                : preset.id === 'B'
-                ? '买耗材 420 元（暂时没发票）'
-                : '北京住酒店 850 元（超标准）'}
-            </button>
+          {GUIDED_DEMO_SCENARIOS.slice(0, 3).map((preset, idx) => (
+            <React.Fragment key={preset.id}>
+              {idx > 0 && <span className="text-slate-300 select-none">·</span>}
+              <button
+                type="button"
+                onClick={() => startGuidedClaim({ presetId: preset.id })}
+                className="rounded-md px-1.5 py-0.5 text-xs text-slate-600 transition hover:bg-teal-50 hover:text-teal-800"
+              >
+                {preset.id === 'A'
+                  ? '打车 180 元（正常）'
+                  : preset.id === 'B'
+                  ? '耗材 420 元（暂无票）'
+                  : '北京酒店 850 元（超标）'}
+              </button>
+            </React.Fragment>
           ))}
         </div>
-      </section>
 
-      {/* V1.4 按需浮现的个人轻提示条（无重型 KPI 墙；仅在存在真实待核销借款/已批申请/国企强控预算时出现） */}
-      {hasContextStrip && (
-        <section
-          aria-label="与本次报销相关的个人提醒"
-          className="rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.02)] divide-y sm:divide-y-0 sm:divide-x divide-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center"
-        >
-          {openAdvanceTotal > 0 && (
-            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3.5 text-xs">
-              <div className="min-w-0">
-                <div className="text-slate-500">未核销个人借款</div>
-                <div className="mt-0.5 text-sm font-semibold text-slate-900 font-mono tabular-nums">
+        {/* 个人快捷前置行（纯白画布细线排布，无独立外框与灰底缝隙） */}
+        {hasContextStrip && (
+          <div
+            aria-label="与本次报销相关的个人提醒"
+            className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-2.5 border-t border-slate-100 pt-4 text-xs"
+          >
+            {openAdvanceTotal > 0 && (
+              <div className="flex items-center gap-3">
+                <span className="text-slate-500">未核销借款</span>
+                <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
                   ¥{openAdvanceTotal.toLocaleString()}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => startGuidedClaim({ enableAdvanceOffset: true })}
-                className="shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
-              >
-                报销时一键冲销 →
-              </button>
-            </div>
-          )}
-
-          {approvedPendingRequests.length > 0 && (
-            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3.5 text-xs">
-              <div className="min-w-0">
-                <div className="text-slate-500">
-                  已批准的事前申请（{approvedPendingRequests.length} 笔可用）
-                </div>
-                <div className="mt-0.5 truncate text-sm font-medium text-slate-900">
-                  {approvedPendingRequests[0].title}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  startGuidedClaim({ expenseRequestId: approvedPendingRequests[0].id })
-                }
-                className="shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
-              >
-                按此申请报销 →
-              </button>
-            </div>
-          )}
-
-          {govProfile.showAvailableBudgetToEmployee && deptAvailableBudget !== null && (
-            <div className="flex flex-1 items-center justify-between gap-3 px-4 py-3.5 text-xs">
-              <div className="min-w-0">
-                <div className="text-slate-500">
-                  部门可用预算余量（{govProfile.shortLabel}）
-                </div>
-                <div className="mt-0.5 text-sm font-semibold text-slate-900 font-mono tabular-nums">
-                  ¥{deptAvailableBudget.toLocaleString()}
-                </div>
-              </div>
-              <span className="shrink-0 text-[11px] text-slate-400">事前立项控额</span>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* 区域二：我需要处理（仅展示真正需要员工本人行动的事项） */}
-      <section aria-label="我需要处理" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">我需要处理</h2>
-            <p className="text-xs text-slate-500">
-              只显示需要您补充材料或确认的事项；已进入审批的报销不需要您重复操作
-            </p>
-          </div>
-          {employeeActionItems.length > 0 && (
-            <span className="text-xs font-medium text-amber-700 tabular-nums">
-              {employeeActionItems.length} 项待您处理
-            </span>
-          )}
-        </div>
-
-        {employeeActionItems.length === 0 ? (
-          <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600">
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
-            <span>目前没有需要您补充材料或确认的事项，一切顺利。</span>
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-xs">
-            {employeeActionItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition hover:bg-slate-50/70"
-              >
-                <div className="flex items-start gap-3 min-w-0">
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                    {item.kind === 'missing_invoice' || item.kind === 'card_receipt' ? (
-                      <Paperclip className="h-4 w-4" />
-                    ) : (
-                      <AlertCircle className="h-4 w-4" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-slate-900">{item.title}</div>
-                    <p className="mt-0.5 text-xs text-slate-500">{item.subtitle}</p>
-                    <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                      发生日期 {item.date} · ¥{item.amount.toLocaleString()}
-                    </p>
-                  </div>
-                </div>
+                </span>
                 <button
                   type="button"
-                  onClick={() => handleActionClick(item)}
-                  className="shrink-0 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800"
+                  onClick={() => startGuidedClaim({ enableAdvanceOffset: true })}
+                  className="font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
                 >
-                  {item.buttonLabel}
+                  一键冲销 →
                 </button>
               </div>
-            ))}
+            )}
+
+            {openAdvanceTotal > 0 && approvedPendingRequests.length > 0 && (
+              <span className="hidden sm:block h-3.5 w-px bg-slate-200" aria-hidden="true" />
+            )}
+
+            {approvedPendingRequests.length > 0 && (
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-slate-500 shrink-0">
+                  已批申请 ({approvedPendingRequests.length})
+                </span>
+                <span className="truncate font-medium text-slate-800 max-w-[280px]">
+                  {approvedPendingRequests[0].title}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    startGuidedClaim({ expenseRequestId: approvedPendingRequests[0].id })
+                  }
+                  className="shrink-0 font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+                >
+                  按此报销 →
+                </button>
+              </div>
+            )}
+
+            {govProfile.showAvailableBudgetToEmployee && deptAvailableBudget !== null && (
+              <>
+                <span className="hidden sm:block h-3.5 w-px bg-slate-200" aria-hidden="true" />
+                <div className="flex items-center gap-2.5">
+                  <span className="text-slate-500">
+                    部门预算余量 ({govProfile.shortLabel})
+                  </span>
+                  <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                    ¥{deptAvailableBudget.toLocaleString()}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         )}
       </section>
 
-      {/* 区域三：我的报销进度（极简状态，点击查看当前处理人、停留原因和下一步） */}
-      <section aria-label="我的报销进度" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">我的报销进度</h2>
-            <p className="text-xs text-slate-500">
-              点击任意一条记录，查看当前处理人、停留原因和下一步
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActivePage('emp-expenses')}
-            className="text-xs font-medium text-teal-700 hover:text-teal-800"
-          >
-            查看全部记录
-          </button>
-        </div>
+      {/* 纯白画布通栏细线分隔（无灰沟、无圆角盒子碰撞） */}
+      <hr className="my-8 border-slate-200/80" />
 
-        <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-xs">
-          {/* Path E 规则确认工单优先置顶显示 */}
-          {myEscalations.map((ticket) => (
-            <button
-              key={ticket.id}
-              type="button"
-              onClick={() => {
-                setSelectedReimbId(null);
-                setSelectedTicketId(ticket.id);
-              }}
-              className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-slate-50/80"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2.5">
-                  <span className="truncate text-sm font-medium text-slate-900">
-                    {ticket.title}
-                  </span>
-                  <span className="shrink-0 text-xs font-medium text-indigo-700">
-                    {ticket.status === 'pending_rule_owner'
-                      ? '规则确认中'
-                      : ticket.status === 'resolved_allow'
-                      ? '财务已确认可报'
-                      : '财务已确认不可报'}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  当前处理人：{ticket.ruleOwnerName}（财务规则负责人） · 提交于 {ticket.createdAt}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-3">
-                <span className="text-sm font-semibold text-slate-900 tabular-nums">
-                  ¥{ticket.amount.toLocaleString()}
+      {/* 下半部：纯白画布左右对称双栏（无卡片外框，极简线条排布） */}
+      <section aria-label="我的报销进度与待处理事项">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-0 lg:divide-x lg:divide-slate-200/75">
+          {/* 左栏：我的报销进度 */}
+          <div className="lg:pr-8 min-w-0">
+            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-[15px] font-semibold text-slate-900">我的报销进度</h2>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  {myReimbursements.length + myEscalations.length}
                 </span>
-                <ChevronRight className="h-4 w-4 text-slate-400" />
               </div>
-            </button>
-          ))}
-
-          {myReimbursements.length === 0 && myEscalations.length === 0 ? (
-            <div className="px-5 py-8 text-center text-sm text-slate-500">
-              您还没有提交过报销记录，可以在上方随时开始第一笔报销。
+              <button
+                type="button"
+                onClick={() => setActivePage('emp-expenses')}
+                className="shrink-0 text-xs font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+              >
+                查看全部
+              </button>
             </div>
-          ) : (
-            myReimbursements.slice(0, 6).map((r) => {
-              const info = mapReimbursementToConsumerProgress(r.status, state, r.id);
-              const toneClass =
-                info.tone === 'emerald'
-                  ? 'text-emerald-700'
-                  : info.tone === 'blue'
-                  ? 'text-blue-700'
-                  : info.tone === 'amber'
-                  ? 'text-amber-700'
-                  : info.tone === 'rose'
-                  ? 'text-rose-700'
-                  : 'text-slate-600';
 
-              return (
+            <div className="divide-y divide-slate-100">
+              {/* Path E 规则确认工单优先置顶显示 */}
+              {myEscalations.map((ticket) => (
                 <button
-                  key={r.id}
+                  key={ticket.id}
                   type="button"
                   onClick={() => {
-                    setSelectedTicketId(null);
-                    setSelectedReimbId(r.id);
+                    setSelectedReimbId(null);
+                    setSelectedTicketId(ticket.id);
                   }}
-                  className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-slate-50/80"
+                  className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-3 py-4 -mx-3 px-3 rounded-xl text-left transition hover:bg-[#F7F9F9]"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-medium text-slate-900">
-                        {r.title}
+                        {ticket.title}
                       </span>
-                      <span className={`shrink-0 text-xs font-medium ${toneClass}`}>
-                        {info.stage}
+                      <span className="shrink-0 text-xs font-medium text-indigo-700">
+                        {ticket.status === 'pending_rule_owner'
+                          ? '规则确认中'
+                          : ticket.status === 'resolved_allow'
+                          ? '财务已确认可报'
+                          : '财务已确认不可报'}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      当前处理人：{info.handlerName} · {info.stayReason}
+                    <p className="mt-1 truncate text-xs text-slate-500">
+                      {ticket.ruleOwnerName} · {ticket.createdAt}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    <div className="text-right">
-                      <div className="text-sm font-semibold text-slate-900 tabular-nums">
-                        ¥{r.totalAmount.toLocaleString()}
-                      </div>
-                      <div className="text-[11px] text-slate-400 tabular-nums">
-                        {r.submittedAt.slice(0, 10)}
-                      </div>
-                    </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                      ¥{ticket.amount.toLocaleString()}
+                    </span>
                     <ChevronRight className="h-4 w-4 text-slate-400" />
                   </div>
                 </button>
-              );
-            })
-          )}
+              ))}
+
+              {myReimbursements.length === 0 && myEscalations.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  暂无进行中的报销记录
+                </div>
+              ) : (
+                myReimbursements.slice(0, 4).map((r) => {
+                  const info = mapReimbursementToConsumerProgress(r.status, state, r.id);
+                  const toneClass =
+                    info.tone === 'emerald'
+                      ? 'text-emerald-700'
+                      : info.tone === 'blue'
+                      ? 'text-teal-700'
+                      : info.tone === 'amber'
+                      ? 'text-amber-700'
+                      : info.tone === 'rose'
+                      ? 'text-rose-700'
+                      : 'text-slate-600';
+
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTicketId(null);
+                        setSelectedReimbId(r.id);
+                      }}
+                      className="flex w-[calc(100%+1.5rem)] items-center justify-between gap-3 py-4 -mx-3 px-3 rounded-xl text-left transition hover:bg-[#F7F9F9]"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-medium text-slate-900">
+                            {r.title}
+                          </span>
+                          <span className={`shrink-0 text-xs font-medium ${toneClass}`}>
+                            {info.stage}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-xs text-slate-500">
+                          {info.handlerName} · {info.stayReason}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <div className="text-right">
+                          <div className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                            ¥{r.totalAmount.toLocaleString()}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                            {r.submittedAt.slice(0, 10)}
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-slate-400" />
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* 右栏：我需要处理（默认展示前 3 项，超出可原地展开） */}
+          <div className="lg:pl-8 min-w-0">
+            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+              <h2 className="text-[15px] font-semibold text-slate-900">我需要处理</h2>
+              {employeeActionItems.length > 0 ? (
+                <span className="shrink-0 text-xs font-medium text-amber-700 tabular-nums whitespace-nowrap">
+                  {employeeActionItems.length} 项待处理
+                </span>
+              ) : (
+                <span className="shrink-0 text-xs text-emerald-700">已清零</span>
+              )}
+            </div>
+
+            {employeeActionItems.length === 0 ? (
+              <div className="flex items-center justify-center gap-2.5 py-10 text-sm text-slate-500">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span>目前没有需要您处理的事项</span>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {visibleActionItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 py-4 -mx-3 px-3 rounded-xl transition hover:bg-[#F7F9F9]"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                        {item.kind === 'missing_invoice' || item.kind === 'card_receipt' ? (
+                          <Paperclip className="h-4 w-4" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-slate-900">
+                          {item.title}
+                        </div>
+                        <p className="mt-1 truncate text-xs text-slate-500">
+                          <span className="font-mono tabular-nums text-slate-700 font-medium">
+                            ¥{item.amount.toLocaleString()}
+                          </span>
+                          <span className="mx-1.5 text-slate-300">·</span>
+                          <span className="font-mono tabular-nums text-slate-400">{item.date}</span>
+                          <span className="mx-1.5 text-slate-300">·</span>
+                          <span>{item.subtitle}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleActionClick(item)}
+                      className="shrink-0 rounded-lg bg-slate-100/90 px-3 py-1.5 text-xs font-medium text-slate-800 transition hover:bg-teal-50 hover:text-teal-800 whitespace-nowrap"
+                    >
+                      {item.buttonLabel}
+                    </button>
+                  </div>
+                ))}
+
+                {employeeActionItems.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllActions((v) => !v)}
+                    className="w-full pt-3 pb-1 text-center text-xs font-medium text-slate-500 hover:text-teal-700 transition-colors"
+                  >
+                    {showAllActions
+                      ? '收起部分待办'
+                      : `展开其余 ${employeeActionItems.length - 3} 项待处理`}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </section>
 

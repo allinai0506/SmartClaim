@@ -4,13 +4,14 @@
   --font-sans: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Scheme B: Modern Emerald-Teal Calm Finance Tokens */
+  /* Scheme B: Modern Emerald-Teal Calm Finance Tokens (Pure White Canvas + Soft Stone Sidebar) */
   --color-brand-primary: #0f766e;
   --color-brand-primary-hover: #115e59;
   --color-brand-soft: #f0fdfa;
   --color-brand-soft-border: #99f6e4;
-  --color-surface-canvas: #f6f8f8;
-  --color-border-hairline: #e2e8e7;
+  --color-surface-canvas: #ffffff;
+  --color-surface-sidebar: #f7f9f9;
+  --color-border-hairline: #e5ebeb;
 }
 
 @layer base {

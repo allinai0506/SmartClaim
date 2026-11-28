@@ -446,8 +446,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const activeGovProfile = getGovernanceProfile(state.enterpriseGovernanceMode);
 
   const SidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-slate-200/80">
-      <div className="h-[60px] px-5 flex items-center justify-between border-b border-slate-200/80 shrink-0">
+    <div className="flex flex-col h-full bg-[#F7F9F9] border-r border-slate-200/80">
+      <div className="h-[60px] px-5 flex items-center justify-between border-b border-slate-200/70 shrink-0">
         <button
           onClick={() => setActivePage(visibleGroups[0]?.items[0]?.id || 'emp-home')}
           className="flex items-center gap-2.5 text-left min-w-0 group"
@@ -526,8 +526,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       }}
                       className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
                         isActive
-                          ? 'bg-teal-50/90 text-teal-800 font-semibold ring-1 ring-inset ring-teal-200/70'
-                          : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                          ? 'bg-white text-teal-800 font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-inset ring-slate-200/75'
+                          : 'font-medium text-slate-600 hover:bg-slate-200/55 hover:text-slate-900'
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
@@ -558,7 +558,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         ))}
       </nav>
 
-      <div className="p-3 border-t border-slate-200 bg-slate-50/70 shrink-0">
+      <div className="p-3 border-t border-slate-200/80 bg-[#F2F5F5]/65 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-semibold text-slate-900 truncate">
@@ -594,7 +594,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F6F8F8] text-slate-900">
+    <div className="min-h-screen flex bg-white text-slate-900">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
 
@@ -607,9 +607,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       )}
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 bg-white">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-[60px] bg-white/95 backdrop-blur-xs border-b border-slate-200/80 px-5 lg:px-7 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-[60px] bg-white/95 backdrop-blur-xs border-b border-slate-100 px-5 lg:px-7 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
