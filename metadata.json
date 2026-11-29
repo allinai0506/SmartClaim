@@ -2,5 +2,7 @@
   "name": "企业智能费用管理平台",
   "description": "新一代以业务事件为中心的企业智能费用管理平台，贯通事前申请、规则引擎、预算占用、消费与发票关联、智能报销、财务审核、会计核算、付款与电子归档全流程。",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
