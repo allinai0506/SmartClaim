@@ -2,6 +2,7 @@ import express, { type Request, type Response, type Router } from 'express';
 import { Type, type Schema } from '@google/genai';
 import {
   AiFallbackError,
+  generateSpeechWav,
   generateStructuredJson,
   getConfiguredModel,
   isAiConfigured,
@@ -979,6 +980,75 @@ export function createAiRouter(): Router {
         latencyMs: result.latencyMs,
         model: result.model,
         data: sanitized,
+      };
+      return res.json(envelope);
+    } catch (err) {
+      return handleRouteError(res, startedAt, err);
+    }
+  });
+
+  // 5. POST /api/ai/tts (Chinese Voiceover WAV Synthesis via Gemini TTS)
+  const ALLOWED_VOICES = new Set(['Kore', 'Charon', 'Zephyr', 'Puck', 'Fenrir']);
+  const MAX_TTS_CHARS = 600;
+
+  router.post('/tts', async (req: Request, res: Response) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text || text.length > MAX_TTS_CHARS) {
+        return sendFallback(
+          res,
+          startedAt,
+          'INVALID_INPUT',
+          `语音文本为空或超过 ${MAX_TTS_CHARS} 字限制。`,
+          400
+        );
+      }
+
+      if (!isAiConfigured()) {
+        return sendFallback(
+          res,
+          startedAt,
+          'API_KEY_NOT_CONFIGURED',
+          '服务端未配置 GEMINI_API_KEY，已自动切换浏览器本地中文朗读。',
+          200
+        );
+      }
+
+      const rawVoice = typeof body.voiceName === 'string' ? body.voiceName.trim() : 'Kore';
+      const voiceName = (ALLOWED_VOICES.has(rawVoice) ? rawVoice : 'Kore') as
+        | 'Kore'
+        | 'Charon'
+        | 'Zephyr'
+        | 'Puck'
+        | 'Fenrir';
+      const style =
+        typeof body.style === 'string' && body.style.trim()
+          ? body.style.trim().slice(0, 160)
+          : undefined;
+
+      const result = await generateSpeechWav({
+        text,
+        voiceName,
+        style,
+      });
+
+      const envelope: AiRouteEnvelope<{
+        audioBase64: string;
+        mimeType: 'audio/wav';
+        voiceName: string;
+        cached: boolean;
+      }> = {
+        source: 'live_llm',
+        latencyMs: result.latencyMs,
+        model: result.model,
+        data: {
+          audioBase64: result.audioBase64,
+          mimeType: result.mimeType,
+          voiceName: result.voiceName,
+          cached: result.cached,
+        },
       };
       return res.json(envelope);
     } catch (err) {

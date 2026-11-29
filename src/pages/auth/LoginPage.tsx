@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, User } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, Film, Lock, User } from 'lucide-react';
 import { usePlatform } from '../../store/PlatformContext';
 import { UserRole } from '../../types/domain';
+import { LaunchVideoStudioPage } from '../admin/LaunchVideoStudioPage';
 
 interface QuickAccountItem {
   role: UserRole;
@@ -40,6 +41,16 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('123456');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showLaunchFilm, setShowLaunchFilm] = useState(false);
+
+  if (showLaunchFilm) {
+    return (
+      <LaunchVideoStudioPage
+        standalone
+        onBackToLogin={() => setShowLaunchFilm(false)}
+      />
+    );
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,6 +88,15 @@ export const LoginPage: React.FC = () => {
               以业务事件为核心，统一管控员工垫付报销、企业卡直付消费、供应商采购应付及
               SaaS 订阅全生命周期核算与归档。
             </p>
+            <button
+              type="button"
+              onClick={() => setShowLaunchFilm(true)}
+              className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white/12 hover:bg-white/20 ring-1 ring-white/25 text-white text-xs font-semibold transition-colors"
+            >
+              <Film className="w-4 h-4 text-teal-200" />
+              <span>观看 42 秒品牌发布宣传片</span>
+              <ArrowRight className="w-3.5 h-3.5 text-teal-200" />
+            </button>
           </div>
 
           <dl className="mt-10 lg:mt-14 border-t border-white/15 divide-y divide-white/10 max-w-md text-xs">

@@ -12,6 +12,7 @@ import {
   FileCheck2,
   FileSpreadsheet,
   FileText,
+  Film,
   FolderKanban,
   GitBranch,
   GitMerge,
@@ -248,6 +249,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         title: 'D. 演示、POC 与系统管理',
         roles: ['admin'],
         items: [
+          { id: 'promo-video', label: '品牌发布宣传片', icon: Film },
           { id: 'sys-demo-center', label: '客户演示中心', icon: Play },
           { id: 'sys-poc-config', label: '客户 POC 配置', icon: Wand2 },
           { id: 'sys-integrations', label: '企业集成中心', icon: Settings2 },
@@ -286,6 +288,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   }, [menuGroups, state.currentRole]);
 
   const activeBreadcrumb = useMemo(() => {
+    if (state.activePage === 'promo-video') {
+      return { group: '品牌发布', page: '品牌发布宣传片' };
+    }
     for (const g of menuGroups) {
       const found = g.items.find((i) => i.id === state.activePage);
       if (found) return { group: g.title, page: found.label };
@@ -525,8 +530,32 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         ))}
       </nav>
 
-      {state.currentRole === 'employee' && (
-        <div className="px-3.5 pb-2.5 shrink-0">
+      <div className="px-3.5 pb-2.5 space-y-1 shrink-0">
+        {state.currentRole !== 'admin' && (
+          <button
+            type="button"
+            onClick={() => {
+              setActivePage('promo-video');
+              setMobileOpen(false);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+              state.activePage === 'promo-video'
+                ? 'bg-white text-teal-800 font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-inset ring-slate-200/75'
+                : 'text-slate-600 hover:bg-slate-200/55 hover:text-slate-900'
+            }`}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Film
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  state.activePage === 'promo-video' ? 'text-teal-700' : 'text-teal-600'
+                }`}
+              />
+              <span className="truncate">品牌发布宣传片</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </button>
+        )}
+        {state.currentRole === 'employee' && (
           <button
             type="button"
             onClick={() =>
@@ -546,8 +575,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </span>
             <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="p-3 border-t border-slate-200/80 bg-[#F2F5F5]/65 shrink-0">
         <div className="flex items-center justify-between gap-2">

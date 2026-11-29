@@ -7,6 +7,7 @@ import React from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { ObjectTraceDrawer, ToastContainer } from './components/ui/CommonUI';
 import { DemoCenterPage } from './pages/admin/DemoCenterPage';
+import { LaunchVideoStudioPage } from './pages/admin/LaunchVideoStudioPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { IntegrationCenterPage } from './pages/admin/IntegrationCenterPage';
 import { PocConfigWizardPage } from './pages/admin/PocConfigWizardPage';
@@ -146,6 +147,9 @@ const ActivePageRouter: React.FC = () => {
     case 'sys-workflows':
     case 'sys-audit-logs':
       return <SystemAdminView page={state.activePage} />;
+
+    case 'promo-video':
+      return <LaunchVideoStudioPage />;
 
     default:
       return <EmployeeMinimalHome />;

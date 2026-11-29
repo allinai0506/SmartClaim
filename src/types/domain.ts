@@ -52,7 +52,8 @@ export type PageId =
   | 'sys-roles'
   | 'sys-workflows'
   | 'sys-integrations'
-  | 'sys-audit-logs';
+  | 'sys-audit-logs'
+  | 'promo-video';
 
 export type SpendMode =
   | 'personal_reimbursement'
